@@ -2,7 +2,7 @@ import "./load-env";
 import { inArray } from "drizzle-orm";
 import { db } from "../src/db";
 import { categories, memberships, products, tenants, tenantThemes, users } from "../src/db/schema";
-import { hashPassword } from "../src/lib/auth/password";
+import { supabaseAdmin, upsertConfirmedUser } from "./supabase-admin";
 import type { ThemeColors, ThemeSection } from "../src/lib/theme";
 
 type SeedShop = {
@@ -114,18 +114,24 @@ async function main() {
   const slugs = SHOPS.map((s) => s.tenant.slug);
   // Idempotent: wipe and re-create the demo shops (cascades to their data).
   await db.delete(tenants).where(inArray(tenants.slug, slugs));
-  await db.delete(users).where(inArray(users.email, [DEMO_MERCHANT.email]));
 
-  // One demo merchant who owns both shops (shows the shop switcher).
-  const [merchant] = await db
-    .insert(users)
-    .values({ name: DEMO_MERCHANT.name, email: DEMO_MERCHANT.email, phone: "0241234567", passwordHash: await hashPassword(DEMO_MERCHANT.password) })
-    .returning();
+  // One demo merchant who owns both shops (shows the shop switcher). Creating a
+  // Supabase Auth user needs the secret key; without it the shops have no owner.
+  const admin = supabaseAdmin();
+  let merchantId: string | null = null;
+  if (admin) {
+    merchantId = await upsertConfirmedUser(admin, { ...DEMO_MERCHANT, phone: "0241234567" });
+    // The signup trigger normally creates the profile; make sure it exists.
+    await db
+      .insert(users)
+      .values({ id: merchantId, email: DEMO_MERCHANT.email, name: DEMO_MERCHANT.name, phone: "0241234567" })
+      .onConflictDoNothing();
+  }
 
   for (const shop of SHOPS) {
     const [tenant] = await db.insert(tenants).values(shop.tenant).returning();
     await db.insert(tenantThemes).values({ tenantId: tenant.id, ...shop.theme });
-    await db.insert(memberships).values({ userId: merchant.id, tenantId: tenant.id, role: "owner" });
+    if (merchantId) await db.insert(memberships).values({ userId: merchantId, tenantId: tenant.id, role: "owner" });
 
     const cats = await db
       .insert(categories)
@@ -149,7 +155,9 @@ async function main() {
     );
     console.log(`✔ Seeded ${tenant.name} → http://${tenant.slug}.${process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost:3000"}`);
   }
-  console.log(`✔ Demo merchant: ${DEMO_MERCHANT.email} / ${DEMO_MERCHANT.password} → http://app.${process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost:3000"}/login`);
+  if (!merchantId) {
+    console.log("ℹ Skipped demo merchant: add SUPABASE_SECRET_KEY to .env.local to create it.");
+  } else console.log(`✔ Demo merchant: ${DEMO_MERCHANT.email} / ${DEMO_MERCHANT.password} → http://app.${process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost:3000"}/login`);
   process.exit(0);
 }
 

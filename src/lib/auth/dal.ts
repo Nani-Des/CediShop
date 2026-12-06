@@ -1,19 +1,49 @@
 import { asc, eq } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
-import { memberships, tenants, tenantThemes } from "@/db/schema";
-import { getSession } from "./session";
+import { memberships, tenants, tenantThemes, users } from "@/db/schema";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 /**
  * Data Access Layer for the merchant dashboard. Every dashboard page and
  * Server Action goes through these helpers, so authorisation lives in one place.
+ *
+ * Identity comes from Supabase Auth (a verified JWT); everything else
+ * (profile, shops, roles) comes from our own tables via Drizzle.
  */
 
+/** Cookie remembering which shop the dashboard is showing. Always re-checked against memberships. */
+export const ACTIVE_SHOP_COOKIE = "cs_shop";
+
+/** The signed-in merchant, or null. Memoised per request. */
+export const getCurrentUser = cache(async () => {
+  // Auth checks always run per request. Tell Next.js first: creating the
+  // Supabase client already reads the clock (token expiry).
+  await connection();
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.getClaims();
+  const userId = data?.claims?.sub;
+  if (error || !userId) return null;
+
+  const [profile] = await db
+    .select({ id: users.id, email: users.email, name: users.name, phone: users.phone })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  // The signup trigger creates the profile; fall back to the token if it's missing.
+  return profile ?? { id: userId, email: String(data.claims.email ?? ""), name: null, phone: null };
+});
+
+export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
+
 export const requireUser = cache(async () => {
-  const session = await getSession();
-  if (!session) redirect("/login");
-  return session;
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  return user;
 });
 
 export const getMerchantShops = cache(async (userId: string) => {
@@ -51,11 +81,13 @@ export type MerchantShop = Awaited<ReturnType<typeof getMerchantShops>>[number];
  * Redirects to /login or /new-shop when either is missing.
  */
 export const requireShop = cache(async () => {
-  const session = await requireUser();
-  const shops = await getMerchantShops(session.user.id);
+  const user = await requireUser();
+  const shops = await getMerchantShops(user.id);
   if (shops.length === 0) redirect("/new-shop");
-  const shop = shops.find((s) => s.id === session.activeTenantId) ?? shops[0];
-  return { session, shop, shops };
+  const activeId = (await cookies()).get(ACTIVE_SHOP_COOKIE)?.value;
+  // The cookie is only a preference: it must match a shop this user belongs to.
+  const shop = shops.find((s) => s.id === activeId) ?? shops[0];
+  return { user, shop, shops };
 });
 
 /** For actions that only the shop owner may perform (settings, payouts, staff). */
@@ -63,4 +95,15 @@ export async function requireOwner() {
   const ctx = await requireShop();
   if (ctx.shop.role !== "owner") throw new Error("Only the shop owner can do this.");
   return ctx;
+}
+
+/** Call from Server Actions only. */
+export async function setActiveShop(tenantId: string) {
+  (await cookies()).set(ACTIVE_SHOP_COOKIE, tenantId, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 60 * 60 * 24 * 365,
+  });
 }

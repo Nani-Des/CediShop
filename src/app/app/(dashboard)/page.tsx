@@ -17,8 +17,8 @@ export default function DashboardHomePage({ searchParams }: PageProps<"/app">) {
 }
 
 async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchParams">) {
-  const { shop, session } = await requireShop();
-  const { welcome } = await searchParams;
+  const { shop, user } = await requireShop();
+  const { welcome, password } = await searchParams;
   const url = storeUrl(shop.slug);
   const [{ value: productCount }] = await db.select({ value: count() }).from(products).where(eq(products.tenantId, shop.id));
 
@@ -39,8 +39,14 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
         </div>
       )}
 
+      {password === "updated" && (
+        <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          Your password has been changed.
+        </div>
+      )}
+
       <div>
-        <h1 className="text-2xl font-bold">Hi {session.user.name?.split(" ")[0] ?? "there"} 👋</h1>
+        <h1 className="text-2xl font-bold">Hi {user.name?.split(" ")[0] ?? "there"} 👋</h1>
         <p className="text-slate-500">Here&apos;s what&apos;s happening with {shop.name}.</p>
       </div>
 

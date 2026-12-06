@@ -71,11 +71,11 @@ async function ShopSwitcher() {
 }
 
 async function UserMenu() {
-  const { session } = await requireShop();
+  const { user } = await requireShop();
   return (
     <div className="flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm">
-      <span className="truncate text-slate-600" title={session.user.email}>
-        {session.user.name ?? session.user.email}
+      <span className="truncate text-slate-600" title={user.email}>
+        {user.name ?? user.email}
       </span>
       <form action={logout}>
         <button className="text-slate-500 hover:text-slate-900">Log out</button>

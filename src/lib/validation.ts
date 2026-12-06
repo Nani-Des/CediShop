@@ -58,6 +58,17 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Enter your password"),
 });
 
+export const emailSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email")),
+});
+
+export const newPasswordSchema = z
+  .object({
+    password: z.string().min(8, "Use at least 8 characters").max(200),
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, { message: "Passwords don't match", path: ["confirm"] });
+
 export const shopSchema = z.object({
   name: z.string().trim().min(2, "Enter your shop's name").max(60),
   tagline: optionalText(120),

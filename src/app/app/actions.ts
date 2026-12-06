@@ -3,66 +3,139 @@
 import { and, eq } from "drizzle-orm";
 import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { tenantTag } from "@/db/queries/storefront";
-import { memberships, tenants, tenantThemes, users } from "@/db/schema";
-import { requireOwner, requireUser } from "@/lib/auth/dal";
-import { DUMMY_HASH, hashPassword, verifyPassword } from "@/lib/auth/password";
-import { createSession, destroySession, setActiveTenant } from "@/lib/auth/session";
-import { isValidSlug } from "@/lib/platform";
+import { memberships, tenants, tenantThemes } from "@/db/schema";
+import { requireOwner, requireUser, setActiveShop } from "@/lib/auth/dal";
+import { appUrl, isValidSlug } from "@/lib/platform";
+import { isOAuthProviderEnabled } from "@/lib/supabase/providers";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { buildThemeColors, DEFAULT_SECTIONS, type PaletteName } from "@/lib/theme";
-import { z } from "zod";
-import { formValues, loginSchema, newShopSchema, shopSchema, signupSchema, type FormState } from "@/lib/validation";
+import {
+  emailSchema,
+  formValues,
+  loginSchema,
+  newPasswordSchema,
+  newShopSchema,
+  shopSchema,
+  signupSchema,
+  type FormState,
+} from "@/lib/validation";
 
-// ─── Auth ───────────────────────────────────────────────────────────────────
+const fieldErrors = (error: z.ZodError) => z.flattenError(error).fieldErrors as FormState["fieldErrors"];
+
+// ─── Auth (Supabase) ────────────────────────────────────────────────────────
 
 export async function signup(_prev: FormState, formData: FormData): Promise<FormState> {
   const values = formValues(formData, ["password"]);
   const parsed = signupSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors, values };
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
   const { name, email, phone, password } = parsed.data;
-  let userId: string;
-  try {
-    const [user] = await db
-      .insert(users)
-      .values({ name, email, phone, passwordHash: await hashPassword(password) })
-      .returning({ id: users.id });
-    userId = user.id;
-  } catch (err) {
-    if (isUniqueViolation(err)) {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      // Read by the database trigger that creates the merchant profile.
+      data: { name, phone },
+      emailRedirectTo: appUrl("/auth/callback?next=/new-shop"),
+    },
+  });
+
+  if (error) {
+    if (error.code === "user_already_exists") {
       return { fieldErrors: { email: ["An account with this email already exists — log in instead."] }, values };
     }
-    throw err;
+    if (error.code === "weak_password") return { fieldErrors: { password: [error.message] }, values };
+    if (error.code === "over_email_send_rate_limit") {
+      return { error: "Too many sign-ups right now. Please try again in a few minutes.", values };
+    }
+    return { error: error.message, values };
   }
 
-  await createSession(userId);
-  redirect("/new-shop");
+  // "Confirm email" off → logged in immediately. On → they must click the email link first.
+  if (data.session) redirect("/new-shop");
+  redirect(`/check-email?email=${encodeURIComponent(email)}`);
 }
 
 export async function login(_prev: FormState, formData: FormData): Promise<FormState> {
   const values = formValues(formData, ["password"]);
   const parsed = loginSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors, values };
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
-  const [user] = await db
-    .select({ id: users.id, passwordHash: users.passwordHash })
-    .from(users)
-    .where(eq(users.email, parsed.data.email))
-    .limit(1);
-
-  // Always run the hash check so response time doesn't reveal which emails exist.
-  const valid = await verifyPassword(parsed.data.password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !valid) return { error: "Wrong email or password.", values };
-
-  await createSession(user.id);
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  if (error) {
+    if (error.code === "email_not_confirmed") {
+      return { error: "Please confirm your email first — check your inbox for the link we sent.", values };
+    }
+    if (error.code === "invalid_credentials") return { error: "Wrong email or password.", values };
+    return { error: error.message, values };
+  }
   redirect("/");
 }
 
+/**
+ * Starts "Continue with Google". Supabase returns Google's consent-screen URL;
+ * after the merchant approves, Google → Supabase → /auth/callback, which
+ * exchanges the code for a session. New merchants then land on /new-shop
+ * (requireShop redirects there when they have no shop yet).
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- signature required by useActionState
+export async function signInWithGoogle(_prev: FormState): Promise<FormState> {
+  if (!(await isOAuthProviderEnabled("google"))) {
+    return { error: "Google sign-in isn't switched on yet. Please use email and password for now." };
+  }
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      redirectTo: appUrl("/auth/callback?next=/"),
+      // Always show the account picker — students often share devices.
+      queryParams: { prompt: "select_account" },
+    },
+  });
+  if (error || !data.url) return { error: "Couldn't start Google sign-in. Please try again." };
+  redirect(data.url);
+}
+
 export async function logout() {
-  await destroySession();
+  const supabase = await createSupabaseServerClient();
+  await supabase.auth.signOut();
   redirect("/login");
+}
+
+export async function requestPasswordReset(_prev: FormState, formData: FormData): Promise<FormState> {
+  const values = formValues(formData);
+  const parsed = emailSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
+    redirectTo: appUrl("/auth/callback?next=/reset-password"),
+  });
+  if (error?.code === "over_email_send_rate_limit") {
+    return { error: "Too many requests. Please wait a few minutes and try again.", values };
+  }
+  // Same answer whether or not the account exists, so emails can't be probed.
+  return { ok: true, message: "If that email has an account, a reset link is on its way.", values };
+}
+
+export async function updatePassword(_prev: FormState, formData: FormData): Promise<FormState> {
+  await requireUser();
+  const parsed = newPasswordSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
+  if (error) {
+    if (error.code === "same_password") return { fieldErrors: { password: ["Choose a different password from your current one."] } };
+    return { error: error.message };
+  }
+  redirect("/?password=updated");
 }
 
 // ─── Shops ──────────────────────────────────────────────────────────────────
@@ -76,16 +149,19 @@ export async function checkSlugAvailability(slug: string): Promise<{ available: 
 }
 
 export async function createShop(_prev: FormState, formData: FormData): Promise<FormState> {
-  const session = await requireUser();
+  const user = await requireUser();
   const values = formValues(formData);
   const parsed = newShopSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors, values };
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
   const { palette, primaryColor, font, ...shop } = parsed.data;
   let tenantId: string;
   try {
     tenantId = await db.transaction(async (tx) => {
-      const [tenant] = await tx.insert(tenants).values(shop).returning({ id: tenants.id });
+      const [tenant] = await tx
+        .insert(tenants)
+        .values({ ...shop, contactEmail: user.email })
+        .returning({ id: tenants.id });
       await tx.insert(tenantThemes).values({
         tenantId: tenant.id,
         palette,
@@ -93,7 +169,7 @@ export async function createShop(_prev: FormState, formData: FormData): Promise<
         colors: buildThemeColors(palette as PaletteName, primaryColor),
         sections: DEFAULT_SECTIONS,
       });
-      await tx.insert(memberships).values({ userId: session.user.id, tenantId: tenant.id, role: "owner" });
+      await tx.insert(memberships).values({ userId: user.id, tenantId: tenant.id, role: "owner" });
       return tenant.id;
     });
   } catch (err) {
@@ -103,7 +179,7 @@ export async function createShop(_prev: FormState, formData: FormData): Promise<
     throw err;
   }
 
-  await setActiveTenant(session.sessionId, tenantId);
+  await setActiveShop(tenantId);
   redirect("/?welcome=1");
 }
 
@@ -111,18 +187,16 @@ export async function updateShop(_prev: FormState, formData: FormData): Promise<
   const { shop } = await requireOwner();
   const values = formValues(formData);
   const parsed = shopSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: z.flattenError(parsed.error).fieldErrors, values };
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
   const { palette, primaryColor, font, ...details } = parsed.data;
+  const colors = buildThemeColors(palette as PaletteName, primaryColor);
   await db.transaction(async (tx) => {
     await tx.update(tenants).set(details).where(eq(tenants.id, shop.id));
     await tx
       .insert(tenantThemes)
-      .values({ tenantId: shop.id, palette, font, colors: buildThemeColors(palette as PaletteName, primaryColor) })
-      .onConflictDoUpdate({
-        target: tenantThemes.tenantId,
-        set: { palette, font, colors: buildThemeColors(palette as PaletteName, primaryColor) },
-      });
+      .values({ tenantId: shop.id, palette, font, colors })
+      .onConflictDoUpdate({ target: tenantThemes.tenantId, set: { palette, font, colors } });
   });
 
   // Purge the storefront cache so the shop sees its changes immediately.
@@ -131,14 +205,14 @@ export async function updateShop(_prev: FormState, formData: FormData): Promise<
 }
 
 export async function switchShop(formData: FormData) {
-  const session = await requireUser();
+  const user = await requireUser();
   const tenantId = String(formData.get("tenantId"));
   // Only switch to a shop this user is actually a member of.
   const [member] = await db
     .select({ tenantId: memberships.tenantId })
     .from(memberships)
-    .where(and(eq(memberships.userId, session.user.id), eq(memberships.tenantId, tenantId)))
+    .where(and(eq(memberships.userId, user.id), eq(memberships.tenantId, tenantId)))
     .limit(1);
-  if (member) await setActiveTenant(session.sessionId, member.tenantId);
+  if (member) await setActiveShop(member.tenantId);
   redirect("/");
 }

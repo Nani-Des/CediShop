@@ -8,7 +8,7 @@ Modules are built in order: each one depends only on those before it.
 | # | Module | What it delivers | Status |
 |---|--------|------------------|--------|
 | 1 | **Foundation & tenant routing** | Next.js app, database schema, `proxy.ts` host → tenant routing, themed storefront shell, demo seed data | ✅ Done |
-| 2 | **Auth & merchant onboarding** | Merchant sign-up/login (email + password, DB sessions), "create your shop" wizard with live preview, shop settings, multi-shop switcher, owner/staff roles | ✅ Done |
+| 2 | **Auth & merchant onboarding** | Merchant sign-up/login via **Supabase Auth** (email confirmation, password reset), "create your shop" wizard with live preview, shop settings, multi-shop switcher, owner/staff roles | ✅ Done |
 | 3 | **Merchant dashboard: catalogue** | Products & categories CRUD, stock, image upload (Cloudinary/Supabase Storage), logo upload | ⏳ Next |
 | 4 | **Storefront & theming engine** | 2–3 templates, section-based theme editor, product pages, search, categories, SEO & per-shop metadata | |
 | 5 | **Cart, checkout & orders** | Cart, guest checkout, delivery/pickup options, order creation with per-shop order numbers | |
@@ -22,9 +22,8 @@ Modules are built in order: each one depends only on those before it.
 
 ## Deferred from Module 2
 
-- Password reset & email verification → Module 7 (needs email provider)
-- Phone/SMS one-time-code login → Module 7 (needs SMS provider)
-- Login rate limiting → Module 12
+- Phone/SMS one-time-code login → Module 7 (Supabase phone auth + an SMS provider)
+- Custom SMTP (Resend) for auth emails → before launch
 - Logo upload → Module 3 (with product images)
 - Inviting staff members → Module 10
 

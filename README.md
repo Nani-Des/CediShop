@@ -10,9 +10,40 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the module-by-module build plan.
 
 ```bash
 npm install
-cp .env.example .env.local   # defaults work as-is for local dev
-npm run db:migrate           # creates tables (embedded PGlite in ./.data)
-npm run db:seed              # two demo shops
+cp .env.example .env.local   # then fill in your Supabase values (see below)
+npm run db:migrate           # creates tables + auth trigger in Supabase
+npm run db:seed              # two demo shops (+ demo merchant if SUPABASE_SECRET_KEY is set)
+npm run dev
+```
+
+| URL | What you see |
+|---|---|
+| http://localhost:3000 | CediShop marketing site |
+| http://kofibakes.localhost:3000 | Kofi Bakes storefront |
+| http://amastyles.localhost:3000 | Ama Styles storefront |
+| http://app.localhost:3000 | Merchant dashboard — `demo@cedishop.test` / `demo12345` (created by the seed when `SUPABASE_SECRET_KEY` is set) |
+
+`*.localhost` subdomains resolve automatically in Chrome, Edge and Firefox.
+
+### One-time Supabase setup
+
+1. **Connection strings** → `DATABASE_URL` (transaction pooler, 6543) and
+   `DATABASE_MIGRATION_URL` (session pooler, 5432). URL-encode special
+   characters in the password (`# CediShop
+
+Multi-tenant e-commerce for student & small businesses in Ghana. **One codebase,
+one deployment, unlimited shops** — each shop gets its own branded site
+(`kofibakes.cedishop.com` or `kofibakes.com`) and never sees other shops.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the module-by-module build plan.
+
+## Quick start
+
+```bash
+npm install
+cp .env.example .env.local   # then fill in your Supabase values (see below)
+npm run db:migrate           # creates tables + auth trigger in Supabase
+npm run db:seed              # two demo shops (+ demo merchant if SUPABASE_SECRET_KEY is set)
 npm run dev
 ```
 
@@ -25,8 +56,18 @@ npm run dev
 
 `*.localhost` subdomains resolve automatically in Chrome, Edge and Firefox.
 
-> **Local DB note:** PGlite allows only one process at a time. Stop `npm run dev`
-> before running `db:migrate` / `db:seed`. Delete `./.data` to start fresh.
+ → `%24`) and don't add `?pgbouncer=true`.
+2. **API keys** → `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (browser-safe) and,
+   optionally, `SUPABASE_SECRET_KEY` (scripts only — never `NEXT_PUBLIC_`).
+3. **Authentication → URL Configuration**: Site URL `http://app.localhost:3000`;
+   add Redirect URL `http://app.localhost:3000/**` (and your production
+   `https://app.cedishop.com/**` later). Email links won't work without this.
+4. **Google sign-in** (optional — the button explains it's off until you do this):
+   - Google Cloud Console → APIs & Services → Credentials → *Create OAuth client ID* → Web application.
+   - Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
+   - Supabase → Authentication → Sign In / Providers → Google → enable, paste the Client ID and Secret.
+5. **Before launch:** Authentication → SMTP → use your own provider (e.g. Resend).
+   Supabase's built-in email is heavily rate-limited and meant for testing.
 
 ## How tenant routing works
 
@@ -52,7 +93,8 @@ src/
     page.tsx                platform marketing site
     s/[site]/               storefront (one per shop, themed)
     app/                    merchant dashboard (app.cedishop.com)
-      (auth)/               login, signup
+      (auth)/               login, signup, forgot/reset password, check-email
+      auth/callback/        landing route for Supabase email links
       new-shop/             create-a-shop wizard
       (dashboard)/          home, settings (sidebar layout)
       actions.ts            Server Actions: auth + shop create/update
@@ -62,27 +104,32 @@ src/
   db/queries/               tenant-scoped data access
   lib/platform.ts           root domain, reserved subdomains, host parsing
   lib/theme.ts              palettes, fonts, CSS variable mapping
-  lib/auth/                 password hashing, DB sessions, data access layer
+  lib/auth/dal.ts           requireUser / requireShop / requireOwner
+  lib/supabase/             Supabase clients (server, proxy session refresh)
   lib/validation.ts         zod schemas, Ghana phone normalisation
 scripts/                    migrate, seed, test runner
 drizzle/                    generated SQL migrations
 ```
 
-## Auth model
+## Auth model (Supabase Auth)
 
-- Merchants sign in at `app.` with email + password (scrypt hashes).
-- Sessions live in the `sessions` table; the cookie holds a random token and
-  only its SHA-256 hash is stored. The cookie is host-only, so it is never sent
-  to storefront subdomains or custom domains.
-- `src/proxy.ts` does a cheap "is there a cookie?" redirect; the real check is
-  `requireUser()` / `requireShop()` / `requireOwner()` in `src/lib/auth/dal.ts`.
+- **Supabase Auth** owns identity: sign-up, login, email confirmation,
+  password reset, sessions. **Our tables** own everything else, via Drizzle.
+- A trigger on `auth.users` (`drizzle/0001_auth_user_trigger.sql`) creates the
+  merchant's row in `public.users` with the same id on sign-up.
+- `src/proxy.ts` refreshes and verifies the Supabase session (`getClaims()`) on
+  every `app.` request; pages re-check via `requireUser()` / `requireShop()` /
+  `requireOwner()` in `src/lib/auth/dal.ts`.
+- Auth cookies are host-only on `app.`, never sent to storefronts.
+- **Row Level Security is on for every table with no policies**, so Supabase's
+  Data API (publishable key) can't touch shop data. The server connects as the
+  table owner and isn't affected.
 - The proxy reads `x-forwarded-host` before `host` — needed so Server Action
   redirects (which Next.js re-renders via an internal fetch) reach the right app.
 
 ## Database
 
-- **Local:** leave `DATABASE_URL` empty → embedded PGlite (real Postgres in WebAssembly), no install needed.
-- **Production:** set `DATABASE_URL` to a Supabase or Neon Postgres connection string.
+- Supabase Postgres, accessed with Drizzle ORM through the transaction pooler.
 - Changing the schema: edit `src/db/schema.ts` → `npm run db:generate` → `npm run db:migrate`.
 
 ## Scripts

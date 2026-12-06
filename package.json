@@ -15,7 +15,8 @@
     "test": "node scripts/test.mjs"
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.6.1",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
     "drizzle-orm": "^0.45.4",
     "next": "16.5.0",
     "postgres": "^4.2.0",

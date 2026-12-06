@@ -1,26 +1,17 @@
 import "./load-env";
-import type { PgliteDatabase } from "drizzle-orm/pglite";
-import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { migrate as migratePostgres } from "drizzle-orm/postgres-js/migrator";
+import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 
-const migrationsFolder = "./drizzle";
-
 async function main() {
-  // Prefer a direct (non-pooled) connection for schema changes when provided.
+  // Prefer the session pooler / direct connection for schema changes.
   const url = process.env.DATABASE_MIGRATION_URL || process.env.DATABASE_URL;
+  if (!url) throw new Error("Set DATABASE_MIGRATION_URL (or DATABASE_URL) in .env.local");
 
-  if (url) {
-    const client = postgres(url, { max: 1, prepare: false });
-    await migratePostgres(drizzle(client), { migrationsFolder });
-    await client.end();
-    console.log("✔ Migrations applied (Postgres)");
-  } else {
-    const { db } = await import("../src/db");
-    await migratePglite(db as unknown as PgliteDatabase, { migrationsFolder });
-    console.log("✔ Migrations applied (local PGlite)");
-  }
+  const client = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+  await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+  await client.end();
+  console.log("✔ Migrations applied");
   process.exit(0);
 }
 

@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { resolveHost } from "@/lib/platform";
+import { copyCookies, withSupabaseSession } from "@/lib/supabase/proxy";
 
-// Kept in sync with SESSION_COOKIE in src/lib/auth/session.ts (not imported, to keep the proxy bundle tiny).
-const SESSION_COOKIE = "cs_session";
-const PUBLIC_APP_PATHS = new Set(["/login", "/signup"]);
+/** Dashboard pages reachable without being logged in. */
+const PUBLIC_APP_PATHS = new Set(["/login", "/signup", "/forgot-password", "/check-email", "/auth/callback"]);
+/** Pages a logged-in merchant has no reason to see. */
+const GUEST_ONLY_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
 
 /**
  * Multi-tenant router. Runs before every page request and rewrites the URL
@@ -15,7 +17,7 @@ const PUBLIC_APP_PATHS = new Set(["/login", "/signup"]);
  *   admin.cedishop.com/shops           →  /admin/shops
  *   cedishop.com/pricing               →  /pricing
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const url = request.nextUrl;
   // Prefer x-forwarded-host: Vercel/reverse proxies set it to the visitor's real
   // hostname, and Next.js forwards it when a Server Action redirect re-renders
@@ -32,13 +34,19 @@ export function proxy(request: NextRequest) {
       if (isInternal) return NextResponse.rewrite(new URL("/not-found", url));
       return NextResponse.next();
     case "app": {
-      // Optimistic check only (cookie present?). The real session check runs in
-      // the dashboard's Data Access Layer (src/lib/auth/dal.ts).
-      const isPublic = PUBLIC_APP_PATHS.has(path);
-      if (!isPublic && !request.cookies.has(SESSION_COOKIE)) {
-        return NextResponse.redirect(new URL("/login", url));
+      // Verify/refresh the Supabase session, then route. Pages still re-check
+      // through the Data Access Layer (src/lib/auth/dal.ts).
+      const dest = new URL(`/app${path === "/" ? "" : path}${url.search}`, url);
+      const { response, userId } = await withSupabaseSession(request, () =>
+        NextResponse.rewrite(dest, { request: { headers: request.headers } }),
+      );
+      if (!userId && !PUBLIC_APP_PATHS.has(path)) {
+        return copyCookies(response, NextResponse.redirect(new URL("/login", url)));
       }
-      return NextResponse.rewrite(new URL(`/app${path === "/" ? "" : path}${url.search}`, url));
+      if (userId && GUEST_ONLY_PATHS.has(path)) {
+        return copyCookies(response, NextResponse.redirect(new URL("/", url)));
+      }
+      return response;
     }
     case "admin":
       return NextResponse.rewrite(new URL(`/admin${path === "/" ? "" : path}${url.search}`, url));

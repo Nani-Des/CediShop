@@ -11,7 +11,15 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { authUsers } from "drizzle-orm/supabase";
 import type { ThemeColors, ThemeSection } from "@/lib/theme";
+
+/*
+ * Row Level Security is enabled on every table with no policies. Supabase
+ * exposes the `public` schema through its Data API using the publishable key;
+ * with RLS on and no policies, that API can read and write nothing. Our server
+ * connects as the table owner, which bypasses RLS, so the app is unaffected.
+ */
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -59,7 +67,7 @@ export const tenants = pgTable("tenants", {
   /** Paystack subaccount that receives this shop's share of payments (Module 6). */
   paystackSubaccountCode: text("paystack_subaccount_code"),
   ...timestamps,
-});
+}).enableRLS();
 
 export const tenantThemes = pgTable("tenant_themes", {
   tenantId: uuid("tenant_id")
@@ -74,18 +82,25 @@ export const tenantThemes = pgTable("tenant_themes", {
   font: text("font").notNull().default("sans"),
   sections: jsonb("sections").$type<ThemeSection[]>().notNull().default([]),
   updatedAt: timestamps.updatedAt,
-});
+}).enableRLS();
 
 // ─── Merchants (platform users) ─────────────────────────────────────────────
 
+/**
+ * Merchant profiles. Login itself (passwords, sessions, email verification)
+ * is handled by Supabase Auth in its own `auth.users` table. A database
+ * trigger (see drizzle/*_auth_user_trigger.sql) creates the matching row here
+ * whenever someone signs up, using the same id.
+ */
 export const users = pgTable("users", {
-  id: uuid("id").primaryKey().defaultRandom(),
+  id: uuid("id")
+    .primaryKey()
+    .references(() => authUsers.id, { onDelete: "cascade" }),
   email: text("email").notNull().unique(),
   name: text("name"),
   phone: text("phone"),
-  passwordHash: text("password_hash"),
   ...timestamps,
-});
+}).enableRLS();
 
 export const memberships = pgTable(
   "memberships",
@@ -100,26 +115,7 @@ export const memberships = pgTable(
     createdAt: timestamps.createdAt,
   },
   (t) => [primaryKey({ columns: [t.userId, t.tenantId] }), index().on(t.tenantId)],
-);
-
-/**
- * Login sessions. The cookie holds a random token; only its SHA-256 hash is
- * stored here, so a leaked database cannot be used to hijack sessions.
- */
-export const sessions = pgTable(
-  "sessions",
-  {
-    id: text("id").primaryKey(),
-    userId: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    /** Which of the user's shops the dashboard is currently showing. */
-    activeTenantId: uuid("active_tenant_id").references(() => tenants.id, { onDelete: "set null" }),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamps.createdAt,
-  },
-  (t) => [index().on(t.userId)],
-);
+).enableRLS();
 
 // ─── Catalogue ──────────────────────────────────────────────────────────────
 
@@ -136,7 +132,7 @@ export const categories = pgTable(
     createdAt: timestamps.createdAt,
   },
   (t) => [uniqueIndex().on(t.tenantId, t.slug)],
-);
+).enableRLS();
 
 export const products = pgTable(
   "products",
@@ -161,7 +157,7 @@ export const products = pgTable(
     ...timestamps,
   },
   (t) => [uniqueIndex().on(t.tenantId, t.slug), index().on(t.tenantId, t.isActive)],
-);
+).enableRLS();
 
 // ─── Customers & orders ─────────────────────────────────────────────────────
 
@@ -178,7 +174,7 @@ export const customers = pgTable(
     createdAt: timestamps.createdAt,
   },
   (t) => [uniqueIndex().on(t.tenantId, t.phone)],
-);
+).enableRLS();
 
 export const orders = pgTable(
   "orders",
@@ -202,7 +198,7 @@ export const orders = pgTable(
     ...timestamps,
   },
   (t) => [uniqueIndex().on(t.tenantId, t.number), index().on(t.tenantId, t.status)],
-);
+).enableRLS();
 
 export const orderItems = pgTable(
   "order_items",
@@ -221,7 +217,7 @@ export const orderItems = pgTable(
     quantity: integer("quantity").notNull(),
   },
   (t) => [index().on(t.orderId)],
-);
+).enableRLS();
 
 export type Tenant = typeof tenants.$inferSelect;
 export type TenantTheme = typeof tenantThemes.$inferSelect;

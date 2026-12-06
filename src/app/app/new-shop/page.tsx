@@ -19,7 +19,7 @@ export default function NewShopPage() {
 }
 
 async function NewShopForm() {
-  const session = await requireUser();
+  const user = await requireUser();
   return (
     <ShopForm
       mode="create"
@@ -29,8 +29,8 @@ async function NewShopForm() {
         tagline: "",
         description: "",
         category: "",
-        contactPhone: session.user.phone ?? "",
-        whatsapp: session.user.phone ?? "",
+        contactPhone: user.phone ?? "",
+        whatsapp: user.phone ?? "",
         location: "",
         palette: "fresh",
         primaryColor: "#0f766e",

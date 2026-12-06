@@ -39,6 +39,16 @@ export function resolveHost(rawHost: string | null, rootDomain = ROOT_DOMAIN): H
   return { kind: "store", site: host.split(":")[0] };
 }
 
+/** Absolute URL on the merchant dashboard host, e.g. https://app.cedishop.com/login */
+export function appUrl(path = "/") {
+  return `${PROTOCOL}://app.${ROOT_DOMAIN}${path}`;
+}
+
+/** Only allow same-site relative paths as post-login destinations (blocks open redirects). */
+export function safeNextPath(next: string | null | undefined, fallback = "/") {
+  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : fallback;
+}
+
 export function storeUrl(slug: string, path = "/") {
   return `${PROTOCOL}://${slug}.${ROOT_DOMAIN}${path}`;
 }
