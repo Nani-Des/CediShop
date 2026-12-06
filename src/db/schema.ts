@@ -1,0 +1,230 @@
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import type { ThemeColors, ThemeSection } from "@/lib/theme";
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+};
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+export const tenantStatus = pgEnum("tenant_status", ["pending", "active", "suspended"]);
+export const tenantPlan = pgEnum("tenant_plan", ["free", "pro"]);
+export const memberRole = pgEnum("member_role", ["owner", "staff"]);
+export const productType = pgEnum("product_type", ["good", "service"]);
+export const orderStatus = pgEnum("order_status", [
+  "pending",
+  "paid",
+  "processing",
+  "completed",
+  "cancelled",
+  "refunded",
+]);
+
+// ─── Tenants (shops) ────────────────────────────────────────────────────────
+
+export const tenants = pgTable("tenants", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Subdomain: `{slug}.cedishop.com`. Lowercase letters, digits, hyphens. */
+  slug: text("slug").notNull().unique(),
+  name: text("name").notNull(),
+  tagline: text("tagline"),
+  description: text("description"),
+  /** Optional merchant-owned domain, e.g. `kofibakes.com` (Module 9). */
+  customDomain: text("custom_domain").unique(),
+  status: tenantStatus("status").notNull().default("active"),
+  plan: tenantPlan("plan").notNull().default("free"),
+  contactPhone: text("contact_phone"),
+  contactEmail: text("contact_email"),
+  whatsapp: text("whatsapp"),
+  location: text("location"),
+  /** What the shop sells — used for onboarding defaults and (later) templates. */
+  category: text("category"),
+  currency: text("currency").notNull().default("GHS"),
+  /** Paystack subaccount that receives this shop's share of payments (Module 6). */
+  paystackSubaccountCode: text("paystack_subaccount_code"),
+  ...timestamps,
+});
+
+export const tenantThemes = pgTable("tenant_themes", {
+  tenantId: uuid("tenant_id")
+    .primaryKey()
+    .references(() => tenants.id, { onDelete: "cascade" }),
+  template: text("template").notNull().default("classic"),
+  /** Named palette from lib/theme PALETTES; `colors` holds the resolved values. */
+  palette: text("palette").notNull().default("fresh"),
+  logoUrl: text("logo_url"),
+  bannerUrl: text("banner_url"),
+  colors: jsonb("colors").$type<ThemeColors>().notNull(),
+  font: text("font").notNull().default("sans"),
+  sections: jsonb("sections").$type<ThemeSection[]>().notNull().default([]),
+  updatedAt: timestamps.updatedAt,
+});
+
+// ─── Merchants (platform users) ─────────────────────────────────────────────
+
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  name: text("name"),
+  phone: text("phone"),
+  passwordHash: text("password_hash"),
+  ...timestamps,
+});
+
+export const memberships = pgTable(
+  "memberships",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    role: memberRole("role").notNull().default("owner"),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.tenantId] }), index().on(t.tenantId)],
+);
+
+/**
+ * Login sessions. The cookie holds a random token; only its SHA-256 hash is
+ * stored here, so a leaked database cannot be used to hijack sessions.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    /** Which of the user's shops the dashboard is currently showing. */
+    activeTenantId: uuid("active_tenant_id").references(() => tenants.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [index().on(t.userId)],
+);
+
+// ─── Catalogue ──────────────────────────────────────────────────────────────
+
+export const categories = pgTable(
+  "categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [uniqueIndex().on(t.tenantId, t.slug)],
+);
+
+export const products = pgTable(
+  "products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    categoryId: uuid("category_id").references(() => categories.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    slug: text("slug").notNull(),
+    description: text("description"),
+    type: productType("type").notNull().default("good"),
+    /** Price in pesewas (GH₵ 1.00 = 100). */
+    priceMinor: integer("price_minor").notNull(),
+    compareAtPriceMinor: integer("compare_at_price_minor"),
+    /** null = stock not tracked (e.g. services, made-to-order). */
+    stock: integer("stock"),
+    images: jsonb("images").$type<string[]>().notNull().default([]),
+    isActive: boolean("is_active").notNull().default(true),
+    isFeatured: boolean("is_featured").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex().on(t.tenantId, t.slug), index().on(t.tenantId, t.isActive)],
+);
+
+// ─── Customers & orders ─────────────────────────────────────────────────────
+
+export const customers = pgTable(
+  "customers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    phone: text("phone").notNull(),
+    email: text("email"),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [uniqueIndex().on(t.tenantId, t.phone)],
+);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Human-friendly per-shop number: #1001, #1002… */
+    number: integer("number").notNull(),
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    status: orderStatus("status").notNull().default("pending"),
+    subtotalMinor: integer("subtotal_minor").notNull(),
+    deliveryFeeMinor: integer("delivery_fee_minor").notNull().default(0),
+    totalMinor: integer("total_minor").notNull(),
+    paymentProvider: text("payment_provider"),
+    paymentRef: text("payment_ref").unique(),
+    deliveryMethod: text("delivery_method"),
+    deliveryAddress: text("delivery_address"),
+    notes: text("notes"),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex().on(t.tenantId, t.number), index().on(t.tenantId, t.status)],
+);
+
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+    /** Snapshot of name/price at purchase time — products can change later. */
+    name: text("name").notNull(),
+    unitPriceMinor: integer("unit_price_minor").notNull(),
+    quantity: integer("quantity").notNull(),
+  },
+  (t) => [index().on(t.orderId)],
+);
+
+export type Tenant = typeof tenants.$inferSelect;
+export type TenantTheme = typeof tenantThemes.$inferSelect;
+export type Product = typeof products.$inferSelect;
+export type User = typeof users.$inferSelect;
+export type Category = typeof categories.$inferSelect;

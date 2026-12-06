@@ -1,0 +1,63 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+
+const LINKS = [
+  { href: "/", label: "Home", icon: "🏠" },
+  { href: "/products", label: "Products", icon: "📦", soon: "Module 3" },
+  { href: "/orders", label: "Orders", icon: "🧾", soon: "Module 5" },
+  { href: "/settings", label: "Settings", icon: "⚙️" },
+];
+
+export function NavLinks() {
+  // Normalise in case the internal (rewritten) path is reported.
+  const pathname = usePathname().replace(/^\/app(?=\/|$)/, "") || "/";
+  return (
+    <nav className="space-y-1">
+      {LINKS.map((l) => {
+        const active = l.href === "/" ? pathname === "/" : pathname.startsWith(l.href);
+        if (l.soon) {
+          return (
+            <span key={l.href} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-400" title={`Coming in ${l.soon}`}>
+              <span aria-hidden>{l.icon}</span>
+              {l.label}
+              <span className="ml-auto rounded bg-slate-100 px-1.5 py-0.5 text-[10px] uppercase">Soon</span>
+            </span>
+          );
+        }
+        return (
+          <Link
+            key={l.href}
+            href={l.href}
+            aria-current={active ? "page" : undefined}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+              active ? "bg-emerald-50 font-medium text-emerald-800" : "text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <span aria-hidden>{l.icon}</span>
+            {l.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function CopyButton({ text, label = "Copy link" }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      }}
+      className="inline-flex h-10 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium hover:bg-slate-50"
+    >
+      {copied ? "Copied ✓" : label}
+    </button>
+  );
+}

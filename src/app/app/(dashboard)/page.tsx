@@ -1,0 +1,89 @@
+import { count, eq } from "drizzle-orm";
+import Link from "next/link";
+import { Suspense } from "react";
+import { CopyButton } from "@/components/dashboard/nav";
+import { db } from "@/db";
+import { products } from "@/db/schema";
+import { requireShop } from "@/lib/auth/dal";
+import { storeUrl } from "@/lib/platform";
+
+export default function DashboardHomePage({ searchParams }: PageProps<"/app">) {
+  // Own Suspense boundary so client navigations between dashboard pages stay instant.
+  return (
+    <Suspense fallback={<div className="m-6 h-64 animate-pulse rounded-2xl bg-slate-100 md:m-10" />}>
+      <DashboardHome searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchParams">) {
+  const { shop, session } = await requireShop();
+  const { welcome } = await searchParams;
+  const url = storeUrl(shop.slug);
+  const [{ value: productCount }] = await db.select({ value: count() }).from(products).where(eq(products.tenantId, shop.id));
+
+  const steps = [
+    { done: true, label: "Create your shop" },
+    { done: productCount > 0, label: "Add your first product", note: "Module 3" },
+    { done: false, label: "Set up Mobile Money payouts", note: "Module 6" },
+    { done: false, label: "Share your shop link with customers" },
+  ];
+  const shareText = `Check out ${shop.name} — order online here: ${url}`;
+
+  return (
+    <div className="mx-auto max-w-4xl space-y-8 p-6 md:p-10">
+      {welcome && (
+        <div className="rounded-2xl bg-emerald-600 p-6 text-white">
+          <p className="text-lg font-semibold">🎉 {shop.name} is live!</p>
+          <p className="mt-1 text-emerald-50">Your shop has its own website. Next, add products so customers can start ordering.</p>
+        </div>
+      )}
+
+      <div>
+        <h1 className="text-2xl font-bold">Hi {session.user.name?.split(" ")[0] ?? "there"} 👋</h1>
+        <p className="text-slate-500">Here&apos;s what&apos;s happening with {shop.name}.</p>
+      </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <h2 className="font-semibold">Your shop link</h2>
+        <p className="mt-1 text-sm text-slate-500">Put it in your WhatsApp status, Instagram bio and Snapchat.</p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <a href={url} target="_blank" rel="noopener noreferrer" className="font-mono text-emerald-700 hover:underline">
+            {url.replace(/^https?:\/\//, "")}
+          </a>
+          <CopyButton text={url} />
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 items-center rounded-lg bg-[#25D366] px-4 text-sm font-medium text-white hover:opacity-90"
+          >
+            Share on WhatsApp
+          </a>
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <h2 className="font-semibold">Getting started</h2>
+        <ul className="mt-4 space-y-3">
+          {steps.map((s) => (
+            <li key={s.label} className="flex items-center gap-3">
+              <span
+                className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs ${
+                  s.done ? "bg-emerald-600 text-white" : "border-2 border-slate-300"
+                }`}
+              >
+                {s.done && "✓"}
+              </span>
+              <span className={s.done ? "text-slate-400 line-through" : ""}>{s.label}</span>
+              {!s.done && s.note && <span className="text-xs text-slate-400">({s.note})</span>}
+            </li>
+          ))}
+        </ul>
+        <Link href="/settings" className="mt-6 inline-block text-sm font-medium text-emerald-700 hover:underline">
+          Edit shop details & look →
+        </Link>
+      </section>
+    </div>
+  );
+}

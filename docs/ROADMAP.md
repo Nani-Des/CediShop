@@ -1,0 +1,39 @@
+# CediShop — Build Roadmap
+
+One codebase serves every shop. A shop is a row in `tenants`; the request's
+hostname decides which shop renders. Shops never see each other.
+
+Modules are built in order: each one depends only on those before it.
+
+| # | Module | What it delivers | Status |
+|---|--------|------------------|--------|
+| 1 | **Foundation & tenant routing** | Next.js app, database schema, `proxy.ts` host → tenant routing, themed storefront shell, demo seed data | ✅ Done |
+| 2 | **Auth & merchant onboarding** | Merchant sign-up/login (email + password, DB sessions), "create your shop" wizard with live preview, shop settings, multi-shop switcher, owner/staff roles | ✅ Done |
+| 3 | **Merchant dashboard: catalogue** | Products & categories CRUD, stock, image upload (Cloudinary/Supabase Storage), logo upload | ⏳ Next |
+| 4 | **Storefront & theming engine** | 2–3 templates, section-based theme editor, product pages, search, categories, SEO & per-shop metadata | |
+| 5 | **Cart, checkout & orders** | Cart, guest checkout, delivery/pickup options, order creation with per-shop order numbers | |
+| 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | |
+| 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | |
+| 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | |
+| 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | |
+| 10 | **Super admin & plans** | `admin.cedishop.com`: approve/suspend shops, plans (Free/Pro), platform metrics | |
+| 11 | **Growth features** | Discount codes, delivery zones, WhatsApp order sharing, shop analytics | |
+| 12 | **Hardening & launch** | Postgres Row Level Security, tenant-isolation tests, rate limiting, Sentry, production deploy | |
+
+## Deferred from Module 2
+
+- Password reset & email verification → Module 7 (needs email provider)
+- Phone/SMS one-time-code login → Module 7 (needs SMS provider)
+- Login rate limiting → Module 12
+- Logo upload → Module 3 (with product images)
+- Inviting staff members → Module 10
+
+## Key conventions
+
+- **Every business table has `tenant_id`.** Every query in `src/db/queries/*`
+  takes a `tenantId` argument — never query a tenant table without it.
+- **Money is stored as integers in pesewas** (`price_minor = 1250` → GH₵ 12.50).
+- **Customisation is configuration, not code.** If a shop asks for something
+  custom, build it as a theme option every shop can use.
+- **Slugs never contain dots**, so `/s/[site]` can tell a slug (`kofibakes`)
+  from a custom domain (`kofibakes.com`).
