@@ -16,7 +16,7 @@ export function ProductGallery({ name, images }: { name: string; images: string[
         srcSet={imageSrcSet(src, [450, 700, 900, 1200])}
         sizes="(min-width: 768px) 50vw, 100vw"
         alt={name}
-        className="aspect-square w-full rounded-3xl bg-store-surface object-cover"
+        className="aspect-square w-full rounded-store bg-store-surface object-cover"
       />
       {images.length > 1 && (
         <div className="flex gap-2 overflow-x-auto">
@@ -27,7 +27,7 @@ export function ProductGallery({ name, images }: { name: string; images: string[
               onClick={() => setActive(i)}
               aria-label={`Photo ${i + 1} of ${images.length}`}
               aria-current={i === active}
-              className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 transition ${
+              className={`h-16 w-16 shrink-0 overflow-hidden rounded-store border-2 transition ${
                 i === active ? "border-store-primary" : "border-transparent opacity-70 hover:opacity-100"
               }`}
             >

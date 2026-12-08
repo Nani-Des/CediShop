@@ -29,6 +29,11 @@ export async function proxy(request: NextRequest) {
   // Internal route groups must never be reachable directly via the URL.
   const isInternal = /^\/(s|app|admin)(\/|$)/.test(path);
 
+  // The dashboard and admin sites should never appear in search results.
+  if (path === "/robots.txt" && (target.kind === "app" || target.kind === "admin")) {
+    return new NextResponse("User-agent: *\nDisallow: /\n", { headers: { "Content-Type": "text/plain" } });
+  }
+
   switch (target.kind) {
     case "platform":
       if (isInternal) return NextResponse.rewrite(new URL("/not-found", url));
@@ -58,6 +63,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Skip API routes, Next internals and any file with an extension (images, robots.txt…).
-  matcher: ["/((?!api|_next/static|_next/image|.*\\..*).*)"],
+  // Skip API routes, Next internals and any file with an extension (images, fonts…).
+  // sitemap.xml and robots.txt are listed explicitly because each shop serves its own.
+  matcher: ["/((?!api|_next/static|_next/image|.*\\..*).*)", "/sitemap.xml", "/robots.txt"],
 };

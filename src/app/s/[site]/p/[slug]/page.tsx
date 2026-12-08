@@ -2,21 +2,34 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { getProduct, getShop } from "@/db/queries/storefront";
-import { imageUrl } from "@/lib/images";
 import { ProductGallery } from "@/components/store/gallery";
-import { Price, ProductImage, StockBadge, WhatsAppOrderButton } from "@/components/store/product";
+import { Price, ProductGrid, ProductImage, sectionHeading, StockBadge, WhatsAppOrderButton } from "@/components/store/product";
+import { getCategories, getProduct, getRelatedProducts, getShop, type Shop } from "@/db/queries/storefront";
+import type { Product } from "@/db/schema";
+import { imageUrl } from "@/lib/images";
+import { shopBaseUrl } from "@/lib/platform";
 
 export async function generateMetadata({ params }: PageProps<"/s/[site]/p/[slug]">): Promise<Metadata> {
   const { site, slug } = await params;
   const shop = await getShop(site);
   const product = shop ? await getProduct(shop.id, slug) : null;
-  if (!product) return { title: "Product not found" };
+  if (!shop || !product) return { title: "Product not found" };
+  const description = product.description?.slice(0, 160) ?? `${product.name} from ${shop.name}.`;
   return {
     title: product.name,
-    description: product.description ?? undefined,
-    // Link previews on WhatsApp/Instagram show the product photo.
-    openGraph: product.images[0] ? { images: [imageUrl(product.images[0], 1200, "fit")] } : undefined,
+    description,
+    alternates: { canonical: `/p/${product.slug}` },
+    // Link previews on WhatsApp/Instagram show the product photo. (A page's
+    // openGraph replaces the layout's entirely, so shop-wide fields are repeated.)
+    openGraph: {
+      type: "website",
+      siteName: shop.name,
+      locale: "en_GH",
+      title: product.name,
+      description,
+      url: `/p/${product.slug}`,
+      images: product.images[0] ? [imageUrl(product.images[0], 1200, "fit")] : undefined,
+    },
   };
 }
 
@@ -36,28 +49,42 @@ async function ProductDetails({ params }: Pick<PageProps<"/s/[site]/p/[slug]">, 
   const product = await getProduct(shop.id, slug);
   if (!product) notFound();
 
+  const [cats, related] = await Promise.all([getCategories(shop.id), getRelatedProducts(shop.id, product.id, product.categoryId)]);
+  const category = cats.find((c) => c.id === product.categoryId);
   const soldOut = product.type === "good" && product.stock === 0;
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
-      <Link href="/#products" className="text-sm text-store-muted hover:text-store-primary">
-        ← Back to shop
-      </Link>
+      <ProductJsonLd shop={shop} product={product} />
+      <nav aria-label="Breadcrumb" className="text-sm text-store-muted">
+        <Link href="/" className="hover:text-store-primary">
+          Home
+        </Link>
+        {category && (
+          <>
+            <span className="mx-2">/</span>
+            <Link href={`/c/${category.slug}`} className="hover:text-store-primary">
+              {category.name}
+            </Link>
+          </>
+        )}
+      </nav>
+
       <div className="mt-6 grid gap-10 md:grid-cols-2">
         {product.images.length > 0 ? (
           <ProductGallery name={product.name} images={product.images} />
         ) : (
-          <ProductImage name={product.name} images={[]} className="aspect-square w-full rounded-3xl" />
+          <ProductImage name={product.name} images={[]} className="aspect-square w-full rounded-store" />
         )}
         <div className="flex flex-col gap-5">
           <div className="flex items-center gap-3">
             <StockBadge stock={product.stock} type={product.type} />
           </div>
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{product.name}</h1>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl bold:font-black bold:uppercase minimal:font-light">{product.name}</h1>
           <div className="text-xl">
             <Price priceMinor={product.priceMinor} compareAtPriceMinor={product.compareAtPriceMinor} />
           </div>
-          {product.description && <p className="leading-relaxed text-store-muted">{product.description}</p>}
+          {product.description && <p className="whitespace-pre-line leading-relaxed text-store-muted">{product.description}</p>}
           {soldOut ? (
             <p className="font-medium text-store-muted">Currently sold out.</p>
           ) : (
@@ -65,6 +92,42 @@ async function ProductDetails({ params }: Pick<PageProps<"/s/[site]/p/[slug]">, 
           )}
         </div>
       </div>
+
+      {related.length > 0 && (
+        <section className="mt-20">
+          <h2 className={sectionHeading}>{category ? `More ${category.name}` : "You may also like"}</h2>
+          <ProductGrid products={related} />
+        </section>
+      )}
     </div>
   );
+}
+
+/**
+ * schema.org Product data: lets Google show price and availability in search
+ * results for the shop's own site.
+ */
+function ProductJsonLd({ shop, product }: { shop: Shop; product: Product }) {
+  const url = `${shopBaseUrl(shop)}/p/${product.slug}`;
+  const data = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    name: product.name,
+    description: product.description ?? undefined,
+    image: product.images.map((src) => imageUrl(src, 1200, "fit")),
+    url,
+    brand: { "@type": "Brand", name: shop.name },
+    offers: {
+      "@type": "Offer",
+      url,
+      priceCurrency: "GHS",
+      price: (product.priceMinor / 100).toFixed(2),
+      availability:
+        product.type === "good" && product.stock === 0 ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
+      seller: { "@type": "Organization", name: shop.name },
+    },
+  };
+  // Escape "<" so product text can never close the script tag.
+  const json = JSON.stringify(data).replace(/</g, "\\u003c");
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />;
 }

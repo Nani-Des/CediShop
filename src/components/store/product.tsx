@@ -3,6 +3,20 @@ import type { ProductCard as ProductCardData, Shop } from "@/db/queries/storefro
 import { imageSrcSet, imageUrl } from "@/lib/images";
 import { formatMoney } from "@/lib/money";
 
+/*
+ * Storefront building blocks. Template differences are expressed with the
+ * `classic:` / `bold:` / `minimal:` variants (see globals.css) and the
+ * `rounded-store` radius each template sets — one set of components, three looks.
+ */
+
+/** Shared button look: pill in Classic, square in Bold, subtle in Minimal. */
+export const storeButton =
+  "inline-flex h-12 items-center justify-center rounded-full bg-store-primary px-8 font-medium text-store-primary-fg transition-opacity hover:opacity-90 bold:rounded-none bold:uppercase bold:tracking-wider bold:font-bold minimal:rounded-store minimal:h-11";
+
+/** Section headings: uppercase and heavy in Bold, centred and light in Minimal. */
+export const sectionHeading =
+  "mb-6 text-2xl font-semibold tracking-tight bold:text-3xl bold:font-black bold:uppercase minimal:text-center minimal:text-xl minimal:font-normal minimal:tracking-wide";
+
 /**
  * Square product photo, served by Cloudinary at the size the layout needs
  * (`sizes`), in WebP/AVIF where the phone supports it.
@@ -48,7 +62,7 @@ export function ProductImage({
 export function Price({ priceMinor, compareAtPriceMinor }: { priceMinor: number; compareAtPriceMinor: number | null }) {
   return (
     <span className="flex items-baseline gap-2">
-      <span className="font-semibold">{formatMoney(priceMinor)}</span>
+      <span className="font-semibold minimal:font-normal">{formatMoney(priceMinor)}</span>
       {compareAtPriceMinor && compareAtPriceMinor > priceMinor && (
         <span className="text-sm text-store-muted line-through">{formatMoney(compareAtPriceMinor)}</span>
       )}
@@ -66,8 +80,8 @@ export function StockBadge({ stock, type }: { stock: number | null; type: "good"
 function Badge({ children, muted }: { children: React.ReactNode; muted?: boolean }) {
   return (
     <span
-      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-        muted ? "bg-store-muted/20 text-store-muted" : "bg-store-primary text-store-primary-fg"
+      className={`rounded-full px-2 py-0.5 text-xs font-medium bold:rounded-none bold:uppercase minimal:rounded-sm ${
+        muted ? "bg-store-bg/90 text-store-muted" : "bg-store-primary text-store-primary-fg"
       }`}
     >
       {children}
@@ -78,30 +92,34 @@ function Badge({ children, muted }: { children: React.ReactNode; muted?: boolean
 export function ProductCard({ product }: { product: ProductCardData }) {
   return (
     <Link href={`/p/${product.slug}`} className="group block">
-      <div className="relative overflow-hidden rounded-2xl">
+      <div className="relative overflow-hidden rounded-store bold:border-2 bold:border-store-fg">
         <ProductImage
           name={product.name}
           images={product.images}
-          className="aspect-square w-full transition-transform duration-300 group-hover:scale-105"
+          className="aspect-square w-full transition-transform duration-300 group-hover:scale-105 minimal:group-hover:scale-100 minimal:group-hover:opacity-90"
         />
         <div className="absolute left-3 top-3">
           <StockBadge stock={product.stock} type={product.type} />
         </div>
       </div>
-      <div className="mt-3 space-y-1">
-        <h3 className="font-medium leading-snug group-hover:text-store-primary">{product.name}</h3>
-        <Price priceMinor={product.priceMinor} compareAtPriceMinor={product.compareAtPriceMinor} />
+      <div className="mt-3 space-y-1 minimal:text-center">
+        <h3 className="font-medium leading-snug group-hover:text-store-primary bold:font-bold bold:uppercase bold:tracking-tight minimal:font-normal">
+          {product.name}
+        </h3>
+        <div className="minimal:flex minimal:justify-center minimal:text-store-muted">
+          <Price priceMinor={product.priceMinor} compareAtPriceMinor={product.compareAtPriceMinor} />
+        </div>
       </div>
     </Link>
   );
 }
 
-export function ProductGrid({ products }: { products: ProductCardData[] }) {
+export function ProductGrid({ products, empty = "No products yet — check back soon." }: { products: ProductCardData[]; empty?: string }) {
   if (products.length === 0) {
-    return <p className="text-store-muted">No products yet — check back soon.</p>;
+    return <p className="text-store-muted minimal:text-center">{empty}</p>;
   }
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4 minimal:gap-x-8 minimal:gap-y-12 minimal:lg:grid-cols-3">
       {products.map((p) => (
         <ProductCard key={p.id} product={p} />
       ))}
@@ -117,12 +135,7 @@ export function WhatsAppOrderButton({ shop, productName, priceMinor }: { shop: S
   if (!shop.whatsapp) return null;
   const text = `Hi ${shop.name}! I'd like to order: ${productName} (${formatMoney(priceMinor)}).`;
   return (
-    <a
-      href={`https://wa.me/${shop.whatsapp}?text=${encodeURIComponent(text)}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex h-12 items-center justify-center rounded-full bg-store-primary px-8 font-medium text-store-primary-fg transition-opacity hover:opacity-90"
-    >
+    <a href={`https://wa.me/${shop.whatsapp}?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer" className={storeButton}>
       Order on WhatsApp
     </a>
   );

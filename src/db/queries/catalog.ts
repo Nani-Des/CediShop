@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, ilike } from "drizzle-orm";
 import { db } from "@/db";
+import { escapeLike } from "@/db/like";
 import { categories, products } from "@/db/schema";
 
 /**
@@ -62,8 +63,3 @@ export async function listCategoriesWithCounts(tenantId: string) {
 }
 
 export type CategoryRow = Awaited<ReturnType<typeof listCategoriesWithCounts>>[number];
-
-/** `%` and `_` typed into the search box should match literally. */
-function escapeLike(s: string) {
-  return s.replace(/[\\%_]/g, (c) => `\\${c}`);
-}

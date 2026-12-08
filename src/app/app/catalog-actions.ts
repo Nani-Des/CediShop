@@ -14,6 +14,7 @@ import { isTenantImageUrl, type UploadKind } from "@/lib/images";
 import { DEFAULT_COLORS } from "@/lib/theme";
 import {
   categorySchema,
+  designSchema,
   formValues,
   itemSlug,
   MAX_PRODUCT_IMAGES,
@@ -50,8 +51,8 @@ export async function getUploadTicket(kind: UploadKind): Promise<UploadTicket> {
 }
 
 /** Image URLs from the form, keeping only this shop's own uploads. */
-function readImages(formData: FormData, tenantId: string, kind: UploadKind, max: number) {
-  const urls = formData.getAll(kind === "products" ? "images" : "logoUrl").map(String).filter(Boolean);
+function readImages(formData: FormData, field: string, tenantId: string, kind: UploadKind, max: number) {
+  const urls = formData.getAll(field).map(String).filter(Boolean);
   if (urls.length > max) return { error: `You can add up to ${max} photos.` };
   if (urls.length === 0) return { urls };
   const cloud = cloudinaryConfig()?.cloudName;
@@ -74,7 +75,7 @@ export async function saveProduct(_prev: FormState, formData: FormData): Promise
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
   const data = parsed.data;
 
-  const images = readImages(formData, shop.id, "products", MAX_PRODUCT_IMAGES);
+  const images = readImages(formData, "images", shop.id, "products", MAX_PRODUCT_IMAGES);
   if ("error" in images) return { fieldErrors: { images: [images.error!] }, values };
 
   // The category must be one of this shop's own.
@@ -244,7 +245,7 @@ export async function moveCategory(formData: FormData) {
 
 export async function updateLogo(_prev: FormState, formData: FormData): Promise<FormState> {
   const { shop } = await requireOwner();
-  const logo = readImages(formData, shop.id, "branding", 1);
+  const logo = readImages(formData, "logoUrl", shop.id, "branding", 1);
   if ("error" in logo) return { error: logo.error };
   const logoUrl = logo.urls[0] ?? null;
 
@@ -254,4 +255,26 @@ export async function updateLogo(_prev: FormState, formData: FormData): Promise<
     .onConflictDoUpdate({ target: tenantThemes.tenantId, set: { logoUrl } });
   refreshStorefront(shop.id);
   return { ok: true, message: logoUrl ? "Logo saved — it's on your shop now." : "Logo removed." };
+}
+
+// ─── Design (template, sections, banner) ────────────────────────────────────
+
+export async function updateDesign(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { shop } = await requireOwner();
+  const parsed = designSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    const errors = fieldErrors(parsed.error);
+    return { error: errors?.sections?.[0] ?? errors?.template?.[0] ?? "Check the form and try again." };
+  }
+  const banner = readImages(formData, "bannerUrl", shop.id, "branding", 1);
+  if ("error" in banner) return { error: banner.error };
+
+  const { template, sections } = parsed.data;
+  const bannerUrl = banner.urls[0] ?? null;
+  await db
+    .insert(tenantThemes)
+    .values({ tenantId: shop.id, template, sections, bannerUrl, colors: shop.theme?.colors ?? DEFAULT_COLORS })
+    .onConflictDoUpdate({ target: tenantThemes.tenantId, set: { template, sections, bannerUrl } });
+  refreshStorefront(shop.id);
+  return { ok: true, message: "Saved — your shop has the new look." };
 }

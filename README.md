@@ -68,16 +68,17 @@ src/
   proxy.ts                  host → tenant routing
   app/
     page.tsx                platform marketing site
-    s/[site]/               storefront (one per shop, themed)
+    s/[site]/               storefront (one per shop, themed): home, /p, /c, /search,
+                            plus its own sitemap.xml and robots.txt
     app/                    merchant dashboard (app.cedishop.com)
       (auth)/               login, signup, forgot/reset password, check-email
       auth/callback/        landing route for Supabase email links
       new-shop/             create-a-shop wizard
-      (dashboard)/          home, products (+ categories), settings
+      (dashboard)/          home, products (+ categories), design, settings
       actions.ts            Server Actions: auth + shop create/update
       catalog-actions.ts    Server Actions: products, categories, uploads, logo
     admin/                  super admin         (Module 10)
-  components/store/         storefront UI
+  components/store/         storefront UI (sections.tsx = homepage sections & heroes)
   db/schema.ts              all tables (every business table has tenant_id)
   db/queries/               tenant-scoped data access
   lib/platform.ts           root domain, reserved subdomains, host parsing
@@ -106,6 +107,20 @@ drizzle/                    generated SQL migrations
   table owner and isn't affected.
 - The proxy reads `x-forwarded-host` before `host` — needed so Server Action
   redirects (which Next.js re-renders via an internal fetch) reach the right app.
+
+## Storefront themes
+
+- A shop's look = **template** (`classic` | `bold` | `minimal`) + **colours/font**
+  (Settings) + **sections** (Design page: order, show/hide, text) + **banner photo**.
+- The store layout sets `data-template` and CSS variables on its root. Components
+  vary by template with the `classic:` / `bold:` / `minimal:` Tailwind variants
+  and the `rounded-store` radius (defined in `globals.css`) — one component set,
+  three looks. The hero is the exception: it renders a per-template layout.
+- SEO per shop: canonical URLs and Open Graph on the shop's own address
+  (`shopBaseUrl`, custom domain when connected), the logo as favicon,
+  schema.org `Product` JSON-LD, `/sitemap.xml` and `/robots.txt` per shop
+  (the proxy matcher lists them explicitly), search pages `noindex`, and
+  `robots.txt` on `app.` / `admin.` disallows everything.
 
 ## Images (Cloudinary)
 

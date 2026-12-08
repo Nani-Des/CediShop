@@ -1,8 +1,9 @@
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, ne, or, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
+import { escapeLike } from "@/db/like";
 import { categories, products, tenants, tenantThemes } from "@/db/schema";
-import { DEFAULT_COLORS, DEFAULT_SECTIONS } from "@/lib/theme";
+import { DEFAULT_COLORS, DEFAULT_SECTIONS, isTemplate, type TemplateName } from "@/lib/theme";
 
 /**
  * Public, read-only storefront queries. Every query is scoped by tenantId.
@@ -42,8 +43,10 @@ export async function getShop(site: string) {
     contactPhone: tenant.contactPhone,
     whatsapp: tenant.whatsapp,
     location: tenant.location,
+    customDomain: tenant.customDomain,
+    updatedAt: tenant.updatedAt,
     theme: {
-      template: theme?.template ?? "classic",
+      template: (theme && isTemplate(theme.template) ? theme.template : "classic") as TemplateName,
       logoUrl: theme?.logoUrl ?? null,
       bannerUrl: theme?.bannerUrl ?? null,
       colors: theme?.colors ?? DEFAULT_COLORS,
@@ -79,7 +82,7 @@ export type ProductCard = {
   categoryId: string | null;
 };
 
-export async function getProducts(tenantId: string, opts: { featuredOnly?: boolean } = {}) {
+export async function getProducts(tenantId: string, opts: { featuredOnly?: boolean; categoryId?: string } = {}) {
   "use cache";
   cacheLife("minutes");
   cacheTag(tenantTag(tenantId));
@@ -92,21 +95,90 @@ export async function getProducts(tenantId: string, opts: { featuredOnly?: boole
         eq(products.tenantId, tenantId),
         eq(products.isActive, true),
         opts.featuredOnly ? eq(products.isFeatured, true) : undefined,
+        opts.categoryId ? eq(products.categoryId, opts.categoryId) : undefined,
       ),
     )
     .orderBy(desc(products.isFeatured), asc(products.name));
 }
 
+/** Categories that have at least one visible product (empty ones aren't shown to shoppers). */
 export async function getCategories(tenantId: string) {
   "use cache";
   cacheLife("minutes");
   cacheTag(tenantTag(tenantId));
 
+  const visible = and(eq(products.tenantId, tenantId), eq(products.isActive, true));
+  const [cats, covers] = await Promise.all([
+    db
+      .select({ id: categories.id, name: categories.name, slug: categories.slug, productCount: count(products.id) })
+      .from(categories)
+      .innerJoin(products, and(eq(products.categoryId, categories.id), visible))
+      .where(eq(categories.tenantId, tenantId))
+      .groupBy(categories.id)
+      .orderBy(asc(categories.sortOrder), asc(categories.createdAt)),
+    // One photo per category for its tile: from a featured product if possible.
+    db
+      .selectDistinctOn([products.categoryId], { categoryId: products.categoryId, images: products.images })
+      .from(products)
+      .where(and(visible, sql`jsonb_array_length(${products.images}) > 0`))
+      .orderBy(products.categoryId, desc(products.isFeatured), asc(products.name)),
+  ]);
+  const coverOf = new Map(covers.map((c) => [c.categoryId, c.images[0]]));
+  return cats.map((c) => ({ ...c, coverUrl: coverOf.get(c.id) ?? null }));
+}
+
+export type StoreCategory = Awaited<ReturnType<typeof getCategories>>[number];
+
+/**
+ * Shopper search over names and descriptions. Not cached: every query is
+ * different, and it's a single indexed-by-tenant scan of one shop's products.
+ */
+export async function searchProducts(tenantId: string, q: string) {
+  const term = `%${escapeLike(q)}%`;
   return db
-    .select({ id: categories.id, name: categories.name, slug: categories.slug })
-    .from(categories)
-    .where(eq(categories.tenantId, tenantId))
-    .orderBy(asc(categories.sortOrder));
+    .select(productCard)
+    .from(products)
+    .where(
+      and(
+        eq(products.tenantId, tenantId),
+        eq(products.isActive, true),
+        or(ilike(products.name, term), ilike(products.description, term)),
+      ),
+    )
+    .orderBy(desc(products.isFeatured), asc(products.name))
+    .limit(60);
+}
+
+/** Up to 4 other products, preferring the same category. */
+export async function getRelatedProducts(tenantId: string, productId: string, categoryId: string | null) {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag(tenantTag(tenantId));
+
+  const rows = await db
+    .select(productCard)
+    .from(products)
+    .where(and(eq(products.tenantId, tenantId), eq(products.isActive, true), ne(products.id, productId)))
+    .orderBy(desc(products.isFeatured), asc(products.name))
+    .limit(24);
+  const sameCategory = categoryId ? rows.filter((p) => p.categoryId === categoryId) : [];
+  return [...sameCategory, ...rows.filter((p) => !sameCategory.includes(p))].slice(0, 4);
+}
+
+/** Everything a shop's sitemap.xml lists. */
+export async function getSitemapEntries(tenantId: string) {
+  "use cache";
+  cacheLife("hours");
+  cacheTag(tenantTag(tenantId));
+
+  const [items, cats] = await Promise.all([
+    db
+      .select({ slug: products.slug, updatedAt: products.updatedAt })
+      .from(products)
+      .where(and(eq(products.tenantId, tenantId), eq(products.isActive, true))),
+    getCategories(tenantId),
+  ]);
+  return { products: items, categories: cats.map((c) => c.slug) };
 }
 
 export async function getProduct(tenantId: string, slug: string) {

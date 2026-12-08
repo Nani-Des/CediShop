@@ -53,6 +53,14 @@ export function storeUrl(slug: string, path = "/") {
   return `${PROTOCOL}://${slug}.${ROOT_DOMAIN}${path}`;
 }
 
+/**
+ * The address search engines and link previews should use for a shop: its
+ * own domain once connected (Module 9), otherwise its CediShop subdomain.
+ */
+export function shopBaseUrl(shop: { slug: string; customDomain?: string | null }) {
+  return shop.customDomain ? `https://${shop.customDomain}` : storeUrl(shop.slug, "");
+}
+
 export const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])$/;
 
 export function isValidSlug(slug: string) {

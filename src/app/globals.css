@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/*
+ * Storefront templates. The store layout sets data-template on its root, and
+ * components style per template with these variants, e.g. `bold:uppercase`.
+ */
+@custom-variant classic (&:where([data-template="classic"] *));
+@custom-variant bold (&:where([data-template="bold"] *));
+@custom-variant minimal (&:where([data-template="minimal"] *));
+
 :root {
   --background: #ffffff;
   --foreground: #0f172a;
@@ -19,7 +27,13 @@
   --color-store-surface: var(--store-surface);
   --color-store-muted: var(--store-muted);
   --font-store: var(--store-font);
+  /* Corner rounding for cards/buttons; each template sets its own. */
+  --radius-store: var(--store-radius);
 }
+
+[data-template="classic"] { --store-radius: 1rem; }
+[data-template="bold"] { --store-radius: 0; }
+[data-template="minimal"] { --store-radius: 0.25rem; }
 
 body {
   background: var(--background);

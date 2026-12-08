@@ -224,3 +224,49 @@ export function itemSlug(input: string) {
       .replace(/-$/, "") || "item"
   );
 }
+
+// ─── Design (storefront theme) ──────────────────────────────────────────────
+
+const sectionText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Keep it under ${max} characters`)
+    .optional()
+    .transform((v) => v || undefined);
+
+const sectionBase = { hidden: z.boolean().optional(), heading: sectionText(80) };
+
+/** The Design page posts sections as JSON; this is the only shape we store. */
+export const sectionsSchema = z
+  .array(
+    z.discriminatedUnion("type", [
+      z.object({ type: z.literal("hero"), ...sectionBase, subheading: sectionText(160), ctaLabel: sectionText(30) }),
+      z.object({ type: z.literal("featured"), ...sectionBase }),
+      z.object({ type: z.literal("categories"), ...sectionBase }),
+      z.object({ type: z.literal("all-products"), ...sectionBase }),
+      z.object({ type: z.literal("about"), ...sectionBase }),
+      z.object({ type: z.literal("contact"), ...sectionBase }),
+    ]),
+  )
+  .max(12)
+  .refine((list) => new Set(list.map((s) => s.type)).size === list.length, "Each section can appear once");
+
+export const designSchema = z.object({
+  template: z.enum(["classic", "bold", "minimal"], "Pick a template"),
+  sections: z.string().transform((raw, ctx) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Sections couldn't be read — reload and try again." });
+      return z.NEVER;
+    }
+    const result = sectionsSchema.safeParse(parsed);
+    if (!result.success) {
+      ctx.addIssue({ code: "custom", message: result.error.issues[0]?.message ?? "Invalid sections" });
+      return z.NEVER;
+    }
+    return result.data;
+  }),
+});

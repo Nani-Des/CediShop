@@ -5,15 +5,35 @@ import { Suspense } from "react";
 import { getShop } from "@/db/queries/storefront";
 import { StoreFooter, StoreHeader } from "@/components/store/chrome";
 import { storeFontVariables } from "@/lib/fonts";
+import { imageUrl } from "@/lib/images";
+import { shopBaseUrl } from "@/lib/platform";
 import { themeStyle } from "@/lib/theme";
 
 export async function generateMetadata({ params }: LayoutProps<"/s/[site]">): Promise<Metadata> {
   const { site } = await params;
   const shop = await getShop(site);
   if (!shop) return { title: "Shop not found" };
+  const base = shopBaseUrl(shop);
+  const description = shop.tagline ?? shop.description?.slice(0, 160) ?? `Shop online with ${shop.name}.`;
+  const shareImage = shop.theme.bannerUrl ?? shop.theme.logoUrl;
   return {
+    // Every page's canonical/OG URLs resolve against the shop's own address.
+    metadataBase: new URL(base),
     title: { default: shop.name, template: `%s · ${shop.name}` },
-    description: shop.tagline ?? shop.description ?? undefined,
+    description,
+    alternates: { canonical: "/" },
+    openGraph: {
+      type: "website",
+      siteName: shop.name,
+      title: shop.name,
+      description,
+      url: "/",
+      locale: "en_GH",
+      images: shareImage ? [imageUrl(shareImage, 1200, "fit")] : undefined,
+    },
+    twitter: { card: shareImage ? "summary_large_image" : "summary" },
+    // The shop's logo as its browser-tab icon — never CediShop's.
+    icons: shop.theme.logoUrl ? { icon: imageUrl(shop.theme.logoUrl, 64), apple: imageUrl(shop.theme.logoUrl, 180) } : undefined,
   };
 }
 
@@ -52,6 +72,7 @@ async function StoreShell({ params, children }: Pick<LayoutProps<"/s/[site]">, "
 
   return (
     <div
+      data-template={shop.theme.template}
       style={themeStyle(shop.theme.colors, shop.theme.font)}
       className="flex min-h-full flex-1 flex-col bg-store-bg font-store text-store-fg"
     >
