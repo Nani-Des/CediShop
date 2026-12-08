@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseCedis } from "./money";
 import { isValidSlug } from "./platform";
 import { FONT_NAMES, PALETTE_NAMES } from "./theme";
 
@@ -125,4 +126,101 @@ export function slugify(input: string) {
     .replace(/(^-|-$)/g, "")
     .slice(0, 32)
     .replace(/-$/, "");
+}
+
+// ─── Catalogue ──────────────────────────────────────────────────────────────
+
+/** Most images a product can have. */
+export const MAX_PRODUCT_IMAGES = 6;
+
+const checkbox = z
+  .string()
+  .optional()
+  .transform((v) => v === "on" || v === "true");
+
+const cedis = (label: string) =>
+  z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (!v) return null;
+      const minor = parseCedis(v);
+      if (minor === null) {
+        ctx.addIssue({ code: "custom", message: `Enter the ${label} in cedis, e.g. 25 or 12.50` });
+        return z.NEVER;
+      }
+      if (minor > 100_000_000) {
+        ctx.addIssue({ code: "custom", message: "That's more than GH₵1,000,000 — check the amount" });
+        return z.NEVER;
+      }
+      return minor;
+    });
+
+export const productSchema = z
+  .object({
+    name: z.string().trim().min(2, "Give the product a name").max(120, "Keep it under 120 characters"),
+    description: optionalText(2000),
+    type: z.enum(["good", "service"], "Choose product or service"),
+    price: cedis("price"),
+    compareAtPrice: cedis("original price"),
+    trackStock: checkbox,
+    stock: z.string().trim(),
+    categoryId: z
+      .string()
+      .trim()
+      .transform((v) => v || null)
+      .pipe(z.uuid("Pick a category").nullable()),
+    isActive: checkbox,
+    isFeatured: checkbox,
+  })
+  .transform((v, ctx) => {
+    if (v.price === null || v.price < 10) {
+      ctx.addIssue({ code: "custom", path: ["price"], message: "Enter a price of at least GH₵0.10" });
+      return z.NEVER;
+    }
+    if (v.compareAtPrice !== null && v.compareAtPrice <= v.price) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["compareAtPrice"],
+        message: "The original price must be higher than the selling price (or leave it empty)",
+      });
+      return z.NEVER;
+    }
+    let stock: number | null = null;
+    if (v.trackStock) {
+      if (!/^\d{1,6}$/.test(v.stock)) {
+        ctx.addIssue({ code: "custom", path: ["stock"], message: "Enter how many you have, e.g. 10" });
+        return z.NEVER;
+      }
+      stock = Number(v.stock);
+    }
+    return {
+      name: v.name,
+      description: v.description,
+      type: v.type,
+      categoryId: v.categoryId,
+      isActive: v.isActive,
+      isFeatured: v.isFeatured,
+      priceMinor: v.price,
+      compareAtPriceMinor: v.compareAtPrice,
+      stock,
+    };
+  });
+
+export const categorySchema = z.object({
+  name: z.string().trim().min(2, "Enter a category name").max(40, "Keep it under 40 characters"),
+});
+
+/** URL-safe identifier for products/categories. Longer than shop slugs; falls back to "item". */
+export function itemSlug(input: string) {
+  return (
+    input
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")
+      .slice(0, 60)
+      .replace(/-$/, "") || "item"
+  );
 }

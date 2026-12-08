@@ -1,13 +1,40 @@
 import Link from "next/link";
 import type { ProductCard as ProductCardData, Shop } from "@/db/queries/storefront";
+import { imageSrcSet, imageUrl } from "@/lib/images";
 import { formatMoney } from "@/lib/money";
 
-export function ProductImage({ name, images, className = "" }: { name: string; images: string[]; className?: string }) {
+/**
+ * Square product photo, served by Cloudinary at the size the layout needs
+ * (`sizes`), in WebP/AVIF where the phone supports it.
+ */
+export function ProductImage({
+  name,
+  images,
+  className = "",
+  sizes = "(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw",
+  priority = false,
+}: {
+  name: string;
+  images: string[];
+  className?: string;
+  sizes?: string;
+  priority?: boolean;
+}) {
   if (images[0]) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={images[0]} alt={name} className={`object-cover ${className}`} />;
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={imageUrl(images[0], 600)}
+        srcSet={imageSrcSet(images[0], [300, 600, 900, 1200])}
+        sizes={sizes}
+        alt={name}
+        loading={priority ? "eager" : "lazy"}
+        decoding="async"
+        className={`object-cover ${className}`}
+      />
+    );
   }
-  // Placeholder until image upload lands in Module 3.
+  // No photo yet: a tinted tile with the product's first letter.
   return (
     <div
       aria-hidden

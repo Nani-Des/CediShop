@@ -65,6 +65,7 @@ export const getMerchantShops = cache(async (userId: string) => {
         palette: tenantThemes.palette,
         colors: tenantThemes.colors,
         font: tenantThemes.font,
+        logoUrl: tenantThemes.logoUrl,
       },
     })
     .from(memberships)

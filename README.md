@@ -29,34 +29,7 @@ npm run dev
 
 1. **Connection strings** → `DATABASE_URL` (transaction pooler, 6543) and
    `DATABASE_MIGRATION_URL` (session pooler, 5432). URL-encode special
-   characters in the password (`# CediShop
-
-Multi-tenant e-commerce for student & small businesses in Ghana. **One codebase,
-one deployment, unlimited shops** — each shop gets its own branded site
-(`kofibakes.cedishop.com` or `kofibakes.com`) and never sees other shops.
-
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the module-by-module build plan.
-
-## Quick start
-
-```bash
-npm install
-cp .env.example .env.local   # then fill in your Supabase values (see below)
-npm run db:migrate           # creates tables + auth trigger in Supabase
-npm run db:seed              # two demo shops (+ demo merchant if SUPABASE_SECRET_KEY is set)
-npm run dev
-```
-
-| URL | What you see |
-|---|---|
-| http://localhost:3000 | CediShop marketing site |
-| http://kofibakes.localhost:3000 | Kofi Bakes storefront |
-| http://amastyles.localhost:3000 | Ama Styles storefront |
-| http://app.localhost:3000 | Merchant dashboard — log in as `demo@cedishop.test` / `demo12345` |
-
-`*.localhost` subdomains resolve automatically in Chrome, Edge and Firefox.
-
- → `%24`) and don't add `?pgbouncer=true`.
+   characters in the password (`$` → `%24`) and don't add `?pgbouncer=true`.
 2. **API keys** → `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (browser-safe) and,
    optionally, `SUPABASE_SECRET_KEY` (scripts only — never `NEXT_PUBLIC_`).
 3. **Authentication → URL Configuration**: Site URL `http://app.localhost:3000`;
@@ -66,7 +39,11 @@ npm run dev
    - Google Cloud Console → APIs & Services → Credentials → *Create OAuth client ID* → Web application.
    - Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
    - Supabase → Authentication → Sign In / Providers → Google → enable, paste the Client ID and Secret.
-5. **Before launch:** Authentication → SMTP → use your own provider (e.g. Resend).
+5. **Cloudinary** (product photos & logos): create a free account at cloudinary.com,
+   then copy the *Cloud name*, *API key* and *API secret* from the dashboard into
+   `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`.
+   Restart `npm run dev` afterwards. Until then, everything works except uploads.
+6. **Before launch:** Authentication → SMTP → use your own provider (e.g. Resend).
    Supabase's built-in email is heavily rate-limited and meant for testing.
 
 ## How tenant routing works
@@ -96,8 +73,9 @@ src/
       (auth)/               login, signup, forgot/reset password, check-email
       auth/callback/        landing route for Supabase email links
       new-shop/             create-a-shop wizard
-      (dashboard)/          home, settings (sidebar layout)
+      (dashboard)/          home, products (+ categories), settings
       actions.ts            Server Actions: auth + shop create/update
+      catalog-actions.ts    Server Actions: products, categories, uploads, logo
     admin/                  super admin         (Module 10)
   components/store/         storefront UI
   db/schema.ts              all tables (every business table has tenant_id)
@@ -107,6 +85,8 @@ src/
   lib/auth/dal.ts           requireUser / requireShop / requireOwner
   lib/supabase/             Supabase clients (server, proxy session refresh)
   lib/validation.ts         zod schemas, Ghana phone normalisation
+  lib/images.ts             Cloudinary URL resizing + "is this shop's own upload?" check
+  lib/cloudinary.ts         signed-upload tickets (server only)
 scripts/                    migrate, seed, test runner
 drizzle/                    generated SQL migrations
 ```
@@ -126,6 +106,17 @@ drizzle/                    generated SQL migrations
   table owner and isn't affected.
 - The proxy reads `x-forwarded-host` before `host` — needed so Server Action
   redirects (which Next.js re-renders via an internal fetch) reach the right app.
+
+## Images (Cloudinary)
+
+- The browser uploads photos **straight to Cloudinary**, so large files never
+  pass through our server. It first asks a Server Action for a *signed ticket*;
+  the signature pins the upload to that shop's folder
+  (`cedishop/<tenant-id>/products` or `/branding`) and shrinks photos to max 1600px.
+- When a product or logo is saved, the server accepts only image URLs from our
+  Cloudinary account *and* that shop's folder.
+- Pages request exactly the size they show (`imageUrl(src, width)` in
+  `lib/images.ts`), in WebP/AVIF, which keeps shops fast on mobile data.
 
 ## Database
 

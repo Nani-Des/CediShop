@@ -9,8 +9,8 @@ Modules are built in order: each one depends only on those before it.
 |---|--------|------------------|--------|
 | 1 | **Foundation & tenant routing** | Next.js app, database schema, `proxy.ts` host → tenant routing, themed storefront shell, demo seed data | ✅ Done |
 | 2 | **Auth & merchant onboarding** | Merchant sign-up/login via **Supabase Auth** (email confirmation, password reset), "create your shop" wizard with live preview, shop settings, multi-shop switcher, owner/staff roles | ✅ Done |
-| 3 | **Merchant dashboard: catalogue** | Products & categories CRUD, stock, image upload (Cloudinary/Supabase Storage), logo upload | ⏳ Next |
-| 4 | **Storefront & theming engine** | 2–3 templates, section-based theme editor, product pages, search, categories, SEO & per-shop metadata | |
+| 3 | **Merchant dashboard: catalogue** | Products & categories CRUD, stock, image upload (Cloudinary), logo upload | ✅ Done |
+| 4 | **Storefront & theming engine** | 2–3 templates, section-based theme editor, product pages, search, categories, SEO & per-shop metadata | ⏳ Next |
 | 5 | **Cart, checkout & orders** | Cart, guest checkout, delivery/pickup options, order creation with per-shop order numbers | |
 | 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | |
 | 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | |
@@ -24,8 +24,14 @@ Modules are built in order: each one depends only on those before it.
 
 - Phone/SMS one-time-code login → Module 7 (Supabase phone auth + an SMS provider)
 - Custom SMTP (Resend) for auth emails → before launch
-- Logo upload → Module 3 (with product images)
+- ~~Logo upload → Module 3~~ ✅
 - Inviting staff members → Module 10
+
+## Deferred from Module 3
+
+- Deleting photos from Cloudinary when a product/photo is removed (orphan cleanup job) → Module 12
+- Category filter on the storefront → Module 4
+- Product variants (size/colour) → Module 11, if shops ask for it
 
 ## Key conventions
 

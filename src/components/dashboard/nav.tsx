@@ -6,7 +6,7 @@ import { useState } from "react";
 
 const LINKS = [
   { href: "/", label: "Home", icon: "🏠" },
-  { href: "/products", label: "Products", icon: "📦", soon: "Module 3" },
+  { href: "/products", label: "Products", icon: "📦" },
   { href: "/orders", label: "Orders", icon: "🧾", soon: "Module 5" },
   { href: "/settings", label: "Settings", icon: "⚙️" },
 ];
@@ -14,10 +14,22 @@ const LINKS = [
 export function NavLinks() {
   // Normalise in case the internal (rewritten) path is reported.
   const pathname = usePathname().replace(/^\/app(?=\/|$)/, "") || "/";
+  return <NavList pathname={pathname} />;
+}
+
+/**
+ * Same links with nothing highlighted. Used as the <Suspense> fallback: on
+ * dynamic routes (/products/[id]) the current path is only known at request time.
+ */
+export function NavLinksFallback() {
+  return <NavList pathname={null} />;
+}
+
+function NavList({ pathname }: { pathname: string | null }) {
   return (
     <nav className="space-y-1">
       {LINKS.map((l) => {
-        const active = l.href === "/" ? pathname === "/" : pathname.startsWith(l.href);
+        const active = pathname !== null && (l.href === "/" ? pathname === "/" : pathname.startsWith(l.href));
         if (l.soon) {
           return (
             <span key={l.href} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-400" title={`Coming in ${l.soon}`}>

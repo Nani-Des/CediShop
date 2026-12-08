@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { logout, switchShop } from "@/app/app/actions";
-import { NavLinks } from "@/components/dashboard/nav";
+import { NavLinks, NavLinksFallback } from "@/components/dashboard/nav";
 import { requireShop } from "@/lib/auth/dal";
 import { storeUrl } from "@/lib/platform";
 
@@ -16,7 +16,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <Suspense fallback={<div className="h-14 animate-pulse rounded-lg bg-slate-100" />}>
             <ShopSwitcher />
           </Suspense>
-          <NavLinks />
+          <Suspense fallback={<NavLinksFallback />}>
+            <NavLinks />
+          </Suspense>
           <div className="mt-auto">
             <Suspense fallback={null}>
               <UserMenu />

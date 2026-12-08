@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { getProduct, getShop } from "@/db/queries/storefront";
+import { imageUrl } from "@/lib/images";
+import { ProductGallery } from "@/components/store/gallery";
 import { Price, ProductImage, StockBadge, WhatsAppOrderButton } from "@/components/store/product";
 
 export async function generateMetadata({ params }: PageProps<"/s/[site]/p/[slug]">): Promise<Metadata> {
@@ -10,7 +12,12 @@ export async function generateMetadata({ params }: PageProps<"/s/[site]/p/[slug]
   const shop = await getShop(site);
   const product = shop ? await getProduct(shop.id, slug) : null;
   if (!product) return { title: "Product not found" };
-  return { title: product.name, description: product.description ?? undefined };
+  return {
+    title: product.name,
+    description: product.description ?? undefined,
+    // Link previews on WhatsApp/Instagram show the product photo.
+    openGraph: product.images[0] ? { images: [imageUrl(product.images[0], 1200, "fit")] } : undefined,
+  };
 }
 
 export default function ProductPage({ params }: PageProps<"/s/[site]/p/[slug]">) {
@@ -37,7 +44,11 @@ async function ProductDetails({ params }: Pick<PageProps<"/s/[site]/p/[slug]">, 
         ← Back to shop
       </Link>
       <div className="mt-6 grid gap-10 md:grid-cols-2">
-        <ProductImage name={product.name} images={product.images} className="aspect-square w-full rounded-3xl" />
+        {product.images.length > 0 ? (
+          <ProductGallery name={product.name} images={product.images} />
+        ) : (
+          <ProductImage name={product.name} images={[]} className="aspect-square w-full rounded-3xl" />
+        )}
         <div className="flex flex-col gap-5">
           <div className="flex items-center gap-3">
             <StockBadge stock={product.stock} type={product.type} />

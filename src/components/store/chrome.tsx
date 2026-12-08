@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Shop } from "@/db/queries/storefront";
+import { imageUrl } from "@/lib/images";
 import { PROTOCOL, ROOT_DOMAIN } from "@/lib/platform";
 
 export function StoreHeader({ shop }: { shop: Shop }) {
@@ -9,7 +10,7 @@ export function StoreHeader({ shop }: { shop: Shop }) {
         <Link href="/" className="flex items-center gap-3">
           {shop.theme.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={shop.theme.logoUrl} alt="" className="h-9 w-9 rounded-full object-cover" />
+            <img src={imageUrl(shop.theme.logoUrl, 96)} alt="" className="h-9 w-9 rounded-full object-cover" />
           ) : (
             <span className="grid h-9 w-9 place-items-center rounded-full bg-store-primary text-sm font-bold text-store-primary-fg">
               {initials(shop.name)}

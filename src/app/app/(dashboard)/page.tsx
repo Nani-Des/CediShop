@@ -24,7 +24,7 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
 
   const steps = [
     { done: true, label: "Create your shop" },
-    { done: productCount > 0, label: "Add your first product", note: "Module 3" },
+    { done: productCount > 0, label: "Add your first product", href: "/products/new" },
     { done: false, label: "Set up Mobile Money payouts", note: "Module 6" },
     { done: false, label: "Share your shop link with customers" },
   ];
@@ -81,8 +81,14 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
               >
                 {s.done && "✓"}
               </span>
-              <span className={s.done ? "text-slate-400 line-through" : ""}>{s.label}</span>
-              {!s.done && s.note && <span className="text-xs text-slate-400">({s.note})</span>}
+              {!s.done && "href" in s && s.href ? (
+                <Link href={s.href} className="font-medium text-emerald-700 hover:underline">
+                  {s.label} →
+                </Link>
+              ) : (
+                <span className={s.done ? "text-slate-400 line-through" : ""}>{s.label}</span>
+              )}
+              {!s.done && "note" in s && s.note && <span className="text-xs text-slate-400">({s.note})</span>}
             </li>
           ))}
         </ul>
