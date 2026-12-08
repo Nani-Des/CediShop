@@ -11,8 +11,8 @@ Modules are built in order: each one depends only on those before it.
 | 2 | **Auth & merchant onboarding** | Merchant sign-up/login via **Supabase Auth** (email confirmation, password reset), "create your shop" wizard with live preview, shop settings, multi-shop switcher, owner/staff roles | ✅ Done |
 | 3 | **Merchant dashboard: catalogue** | Products & categories CRUD, stock, image upload (Cloudinary), logo upload | ✅ Done |
 | 4 | **Storefront & theming engine** | 2–3 templates, section-based theme editor, product pages, search, categories, SEO & per-shop metadata | ✅ Done |
-| 5 | **Cart, checkout & orders** | Cart, guest checkout, delivery/pickup options, order creation with per-shop order numbers | ⏳ Next |
-| 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | |
+| 5 | **Cart, checkout & orders** | Cart, guest checkout, delivery/pickup options, order creation with per-shop order numbers | ✅ Done |
+| 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | ⏳ Next |
 | 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | |
 | 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | |
 | 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | |
@@ -38,6 +38,15 @@ Modules are built in order: each one depends only on those before it.
 - Live (unsaved) preview in the Design page — the preview updates on save for now
 - More templates / section types (testimonials, image gallery, opening hours) → as shops ask
 - Platform marketing site and its SEO → before launch
+
+## Deferred from Module 5
+
+- Changing order status (confirm, ready, completed, cancel + restock) and
+  customer/merchant alerts → Module 7. Orders are created as "New" and
+  paid on pickup/delivery until Paystack lands in Module 6.
+- Delivery zones / distance-based fees → Module 11 (one flat fee for now)
+- Rate limiting checkout → Module 12 (a honeypot field blocks simple bots for now)
+- Customer accounts / order history → only if shops ask (guest checkout by phone)
 
 ## Key conventions
 

@@ -36,6 +36,10 @@ const SHOPS: SeedShop[] = [
       whatsapp: "233241234567",
       location: "Legon Hall Annex, University of Ghana",
       category: "food",
+      fulfillment: {
+        pickup: { enabled: true, instructions: "Legon Hall Annex B, room 12 — 7am to 8pm" },
+        delivery: { enabled: true, feeMinor: 500, note: "All halls on Legon campus, before lectures" },
+      },
     },
     theme: {
       template: "classic",

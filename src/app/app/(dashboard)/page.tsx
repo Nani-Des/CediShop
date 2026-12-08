@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { CopyButton } from "@/components/dashboard/nav";
 import { db } from "@/db";
 import { products } from "@/db/schema";
+import { countOrdersByStatus } from "@/db/queries/orders";
 import { requireShop } from "@/lib/auth/dal";
 import { storeUrl } from "@/lib/platform";
 
@@ -20,11 +21,18 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
   const { shop, user } = await requireShop();
   const { welcome, password } = await searchParams;
   const url = storeUrl(shop.slug);
-  const [{ value: productCount }] = await db.select({ value: count() }).from(products).where(eq(products.tenantId, shop.id));
+  const [[{ value: productCount }], orderCounts] = await Promise.all([
+    db.select({ value: count() }).from(products).where(eq(products.tenantId, shop.id)),
+    countOrdersByStatus(shop.id),
+  ]);
+  const newOrders = orderCounts.pending ?? 0;
+  const f = shop.fulfillment;
+  const deliveryConfigured = !!(f?.delivery.enabled || f?.pickup.instructions);
 
   const steps = [
     { done: true, label: "Create your shop" },
     { done: productCount > 0, label: "Add your first product", href: "/products/new" },
+    { done: deliveryConfigured, label: "Set up delivery & pickup", href: "/settings" },
     { done: false, label: "Set up Mobile Money payouts", note: "Module 6" },
     { done: false, label: "Share your shop link with customers" },
   ];
@@ -37,6 +45,21 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
           <p className="text-lg font-semibold">🎉 {shop.name} is live!</p>
           <p className="mt-1 text-emerald-50">Your shop has its own website. Next, add products so customers can start ordering.</p>
         </div>
+      )}
+
+      {newOrders > 0 && (
+        <Link
+          href="/orders?status=pending"
+          className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 p-5 hover:bg-amber-100"
+        >
+          <span>
+            <span className="block text-lg font-semibold text-amber-900">
+              🛎️ {newOrders} new order{newOrders === 1 ? "" : "s"}
+            </span>
+            <span className="text-sm text-amber-800">Contact the customer to confirm.</span>
+          </span>
+          <span className="font-medium text-amber-900">View →</span>
+        </Link>
       )}
 
       {password === "updated" && (

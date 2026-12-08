@@ -127,16 +127,28 @@ export function ProductGrid({ products, empty = "No products yet — check back 
   );
 }
 
-/**
- * Until checkout ships (Modules 5–6), shoppers order via WhatsApp — the way
- * most student businesses already sell. This stays as an option afterwards.
- */
-export function WhatsAppOrderButton({ shop, productName, priceMinor }: { shop: Shop; productName: string; priceMinor: number }) {
+/** Shoppers can still message the shop on WhatsApp — how most student businesses already sell. */
+export function WhatsAppOrderButton({
+  shop,
+  productName,
+  priceMinor,
+  variant = "button",
+}: {
+  shop: Shop;
+  productName: string;
+  priceMinor: number;
+  variant?: "button" | "link";
+}) {
   if (!shop.whatsapp) return null;
-  const text = `Hi ${shop.name}! I'd like to order: ${productName} (${formatMoney(priceMinor)}).`;
+  const href = `https://wa.me/${shop.whatsapp}?text=${encodeURIComponent(`Hi ${shop.name}! I have a question about ${productName} (${formatMoney(priceMinor)}).`)}`;
   return (
-    <a href={`https://wa.me/${shop.whatsapp}?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer" className={storeButton}>
-      Order on WhatsApp
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={variant === "link" ? "font-medium text-store-primary underline" : storeButton}
+    >
+      {variant === "link" ? "Chat on WhatsApp" : "Order on WhatsApp"}
     </a>
   );
 }

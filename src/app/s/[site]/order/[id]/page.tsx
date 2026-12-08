@@ -1,0 +1,115 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { z } from "zod";
+import { ClearCart } from "@/components/store/cart-ui";
+import { storeButton } from "@/components/store/product";
+import { getOrder } from "@/db/orders";
+import { getShop } from "@/db/queries/storefront";
+import { formatMoney } from "@/lib/money";
+
+// The link is the shopper's receipt: anyone with it can see the order, so never index it.
+export const metadata: Metadata = { title: "Your order", robots: { index: false, follow: false } };
+
+export default function OrderPage({ params, searchParams }: PageProps<"/s/[site]/order/[id]">) {
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-10">
+      <Suspense fallback={<div className="h-96 animate-pulse rounded-store bg-store-surface" />}>
+        <OrderDetails params={params} searchParams={searchParams} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/order/[id]">, "params" | "searchParams">) {
+  // Orders are live data, read fresh on every request (never prerendered).
+  await connection();
+  const { site, id } = await params;
+  const { placed } = await searchParams;
+  const shop = await getShop(site);
+  if (!shop || !z.uuid().safeParse(id).success) notFound();
+  // Scoped by shop: an order id from another shop is "not found" here.
+  const order = await getOrder(shop.id, id);
+  if (!order) notFound();
+
+  const delivery = order.deliveryMethod === "delivery";
+  const summary = [
+    `Hi ${shop.name}! I just placed order #${order.number}:`,
+    ...order.items.map((i) => `• ${i.quantity} × ${i.name}`),
+    `Total: ${formatMoney(order.totalMinor)} (${delivery ? "delivery" : "pickup"})`,
+  ].join("\n");
+
+  return (
+    <div className="space-y-8">
+      {placed && <ClearCart />}
+      <div className="text-center">
+        <p className="text-5xl" aria-hidden>
+          🎉
+        </p>
+        <h1 className="mt-4 text-3xl font-bold bold:font-black bold:uppercase minimal:font-light">Order #{order.number} received</h1>
+        <p className="mt-2 text-store-muted">
+          Thanks, {order.customerName.split(" ")[0]}! {shop.name} will contact you on {order.customerPhone} to confirm.
+        </p>
+      </div>
+
+      <section className="space-y-4 rounded-store bg-store-surface p-6 bold:border-2 bold:border-store-fg">
+        <ul className="space-y-2">
+          {order.items.map((i) => (
+            <li key={i.id} className="flex justify-between gap-3">
+              <span>
+                {i.quantity} × {i.name}
+              </span>
+              <span className="tabular-nums">{formatMoney(i.unitPriceMinor * i.quantity)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="space-y-1 border-t border-store-muted/20 pt-3 text-sm">
+          <Row label="Subtotal" value={formatMoney(order.subtotalMinor)} />
+          <Row label={delivery ? "Delivery" : "Pickup"} value={order.deliveryFeeMinor ? formatMoney(order.deliveryFeeMinor) : "Free"} />
+        </div>
+        <div className="flex justify-between border-t border-store-muted/20 pt-3 text-lg font-semibold">
+          <span>Total</span>
+          <span className="tabular-nums">{formatMoney(order.totalMinor)}</span>
+        </div>
+      </section>
+
+      <section className="space-y-2 text-sm">
+        <p>
+          <strong>{delivery ? "Delivery to:" : "Pickup:"}</strong>{" "}
+          {delivery ? order.deliveryAddress : (shop.fulfillment.pickup.instructions ?? shop.location ?? "The shop will tell you where.")}
+        </p>
+        <p>
+          <strong>Payment:</strong> pay {shop.name} when you {delivery ? "receive your order" : "pick it up"} — cash or Mobile Money.
+        </p>
+        {order.notes && (
+          <p>
+            <strong>Your note:</strong> {order.notes}
+          </p>
+        )}
+      </section>
+
+      <div className="flex flex-col items-center gap-3">
+        {shop.whatsapp && (
+          <a href={`https://wa.me/${shop.whatsapp}?text=${encodeURIComponent(summary)}`} target="_blank" rel="noopener noreferrer" className={storeButton}>
+            Send order to {shop.name} on WhatsApp
+          </a>
+        )}
+        <Link href="/" className="text-sm text-store-muted underline">
+          Back to the shop
+        </Link>
+        <p className="text-xs text-store-muted">Keep this page&apos;s link — it&apos;s your receipt.</p>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between">
+      <span className="text-store-muted">{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}

@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { FulfillmentForm } from "@/components/dashboard/fulfillment-form";
 import { LogoForm } from "@/components/dashboard/logo-form";
 import { ShopForm } from "@/components/dashboard/shop-form";
 import { requireShop } from "@/lib/auth/dal";
+import { DEFAULT_FULFILLMENT } from "@/lib/fulfillment";
 import { DEFAULT_COLORS, type PaletteName, type ThemeFont } from "@/lib/theme";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -26,8 +28,9 @@ async function Settings() {
     <div className="mx-auto max-w-6xl p-6 md:p-10">
       <h1 className="mb-1 text-2xl font-bold">Shop settings</h1>
       <p className="mb-8 text-slate-500">Changes appear on your shop as soon as you save.</p>
-      <div className="mb-8 max-w-xl">
+      <div className="mb-8 grid items-start gap-6 lg:grid-cols-2">
         <LogoForm key={shop.id} logoUrl={shop.theme?.logoUrl ?? null} />
+        <FulfillmentForm key={`f-${shop.id}`} initial={shop.fulfillment ?? DEFAULT_FULFILLMENT} />
       </div>
       {/* key: remount the form when switching between shops */}
       <ShopForm

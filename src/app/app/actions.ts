@@ -16,6 +16,7 @@ import { buildThemeColors, DEFAULT_SECTIONS, type PaletteName } from "@/lib/them
 import {
   emailSchema,
   formValues,
+  fulfillmentSchema,
   loginSchema,
   newPasswordSchema,
   newShopSchema,
@@ -215,4 +216,16 @@ export async function switchShop(formData: FormData) {
     .limit(1);
   if (member) await setActiveShop(member.tenantId);
   redirect("/");
+}
+
+/** Settings → Delivery & pickup. */
+export async function updateFulfillment(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { shop } = await requireOwner();
+  const values = formValues(formData);
+  const parsed = fulfillmentSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+
+  await db.update(tenants).set({ fulfillment: parsed.data }).where(eq(tenants.id, shop.id));
+  updateTag(tenantTag(shop.id));
+  return { ok: true, message: "Saved — checkout shows these options now.", values };
 }

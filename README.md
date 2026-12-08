@@ -69,18 +69,20 @@ src/
   app/
     page.tsx                platform marketing site
     s/[site]/               storefront (one per shop, themed): home, /p, /c, /search,
-                            plus its own sitemap.xml and robots.txt
+                            /cart, /checkout, /order/[id], plus sitemap.xml and robots.txt
+    s/store-actions.ts      Server Actions for shoppers: refresh cart, place order
     app/                    merchant dashboard (app.cedishop.com)
       (auth)/               login, signup, forgot/reset password, check-email
       auth/callback/        landing route for Supabase email links
       new-shop/             create-a-shop wizard
-      (dashboard)/          home, products (+ categories), design, settings
+      (dashboard)/          home, products (+ categories), orders, design, settings
       actions.ts            Server Actions: auth + shop create/update
       catalog-actions.ts    Server Actions: products, categories, uploads, logo
     admin/                  super admin         (Module 10)
   components/store/         storefront UI (sections.tsx = homepage sections & heroes)
   db/schema.ts              all tables (every business table has tenant_id)
   db/queries/               tenant-scoped data access
+  db/orders.ts              placeOrder: the checkout transaction
   lib/platform.ts           root domain, reserved subdomains, host parsing
   lib/theme.ts              palettes, fonts, CSS variable mapping
   lib/auth/dal.ts           requireUser / requireShop / requireOwner
@@ -88,6 +90,7 @@ src/
   lib/validation.ts         zod schemas, Ghana phone normalisation
   lib/images.ts             Cloudinary URL resizing + "is this shop's own upload?" check
   lib/cloudinary.ts         signed-upload tickets (server only)
+  lib/fulfillment.ts        a shop's pickup/delivery options
 scripts/                    migrate, seed, test runner
 drizzle/                    generated SQL migrations
 ```
@@ -132,6 +135,25 @@ drizzle/                    generated SQL migrations
   Cloudinary account *and* that shop's folder.
 - Pages request exactly the size they show (`imageUrl(src, width)` in
   `lib/images.ts`), in WebP/AVIF, which keeps shops fast on mobile data.
+
+## Cart, checkout & orders
+
+- The **cart lives in the shopper's browser** (`localStorage`, per shop address) —
+  `components/store/cart-store.ts`. Prices there are only for display: before
+  showing the cart and checkout, it is refreshed from the server, and items that
+  were hidden, deleted or sold out are dropped with a notice.
+- **Guest checkout**: name, Ghana phone (normalised; the shop's customer record is
+  keyed by phone), optional email, pickup or delivery (address required), notes.
+- `placeOrder` (`src/db/orders.ts`) runs in **one transaction**: takes the shop's
+  next order number (row-locked, so numbers are per shop with no gaps), re-reads
+  prices (if they changed since the shopper looked, the order is refused and the
+  cart refreshed), reserves stock with `stock >= qty` conditional updates (two
+  shoppers can't both buy the last item), upserts the customer, and saves the
+  order with a snapshot of names, prices and contact details.
+- Each shop chooses pickup and/or delivery (flat fee) in **Settings**.
+  Payment is "pay on pickup/delivery" until Paystack (Module 6).
+- The receipt page (`/order/<id>`) is scoped to the shop and offers a
+  "send order on WhatsApp" link; merchants see orders under **Orders**.
 
 ## Database
 

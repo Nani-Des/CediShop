@@ -12,6 +12,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { authUsers } from "drizzle-orm/supabase";
+import { DEFAULT_FULFILLMENT, type Fulfillment } from "@/lib/fulfillment";
 import type { ThemeColors, ThemeSection } from "@/lib/theme";
 
 /*
@@ -66,6 +67,10 @@ export const tenants = pgTable("tenants", {
   currency: text("currency").notNull().default("GHS"),
   /** Paystack subaccount that receives this shop's share of payments (Module 6). */
   paystackSubaccountCode: text("paystack_subaccount_code"),
+  /** How customers can receive orders. Edited in Settings → Delivery & pickup. */
+  fulfillment: jsonb("fulfillment").$type<Fulfillment>().notNull().default(DEFAULT_FULFILLMENT),
+  /** Next per-shop order number (#1001, #1002…). Incremented atomically at checkout. */
+  nextOrderNumber: integer("next_order_number").notNull().default(1001),
   ...timestamps,
 }).enableRLS();
 
@@ -186,6 +191,10 @@ export const orders = pgTable(
     /** Human-friendly per-shop number: #1001, #1002… */
     number: integer("number").notNull(),
     customerId: uuid("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    /** Snapshot of who ordered — kept even if the customer record changes. */
+    customerName: text("customer_name").notNull(),
+    customerPhone: text("customer_phone").notNull(),
+    customerEmail: text("customer_email"),
     status: orderStatus("status").notNull().default("pending"),
     subtotalMinor: integer("subtotal_minor").notNull(),
     deliveryFeeMinor: integer("delivery_fee_minor").notNull().default(0),
@@ -224,3 +233,5 @@ export type TenantTheme = typeof tenantThemes.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Category = typeof categories.$inferSelect;
+export type Order = typeof orders.$inferSelect;
+export type OrderItem = typeof orderItems.$inferSelect;

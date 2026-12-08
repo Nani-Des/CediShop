@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, ilike, ne, or, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
 import { escapeLike } from "@/db/like";
+import { DEFAULT_FULFILLMENT } from "@/lib/fulfillment";
 import { categories, products, tenants, tenantThemes } from "@/db/schema";
 import { DEFAULT_COLORS, DEFAULT_SECTIONS, isTemplate, type TemplateName } from "@/lib/theme";
 
@@ -44,6 +45,7 @@ export async function getShop(site: string) {
     whatsapp: tenant.whatsapp,
     location: tenant.location,
     customDomain: tenant.customDomain,
+    fulfillment: tenant.fulfillment ?? DEFAULT_FULFILLMENT,
     updatedAt: tenant.updatedAt,
     theme: {
       template: (theme && isTemplate(theme.template) ? theme.template : "classic") as TemplateName,

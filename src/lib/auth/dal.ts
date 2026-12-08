@@ -58,6 +58,7 @@ export const getMerchantShops = cache(async (userId: string) => {
       contactPhone: tenants.contactPhone,
       whatsapp: tenants.whatsapp,
       location: tenants.location,
+      fulfillment: tenants.fulfillment,
       status: tenants.status,
       plan: tenants.plan,
       role: memberships.role,

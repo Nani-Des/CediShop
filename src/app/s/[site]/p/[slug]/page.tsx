@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { AddToCart } from "@/components/store/cart-ui";
 import { ProductGallery } from "@/components/store/gallery";
 import { Price, ProductGrid, ProductImage, sectionHeading, StockBadge, WhatsAppOrderButton } from "@/components/store/product";
 import { getCategories, getProduct, getRelatedProducts, getShop, type Shop } from "@/db/queries/storefront";
@@ -88,7 +89,23 @@ async function ProductDetails({ params }: Pick<PageProps<"/s/[site]/p/[slug]">, 
           {soldOut ? (
             <p className="font-medium text-store-muted">Currently sold out.</p>
           ) : (
-            <WhatsAppOrderButton shop={shop} productName={product.name} priceMinor={product.priceMinor} />
+            <>
+              <AddToCart
+                product={{
+                  productId: product.id,
+                  slug: product.slug,
+                  name: product.name,
+                  priceMinor: product.priceMinor,
+                  image: product.images[0] ?? null,
+                  maxQuantity: product.stock,
+                }}
+              />
+              {shop.whatsapp && (
+                <p className="text-sm text-store-muted">
+                  Questions first? <WhatsAppOrderButton shop={shop} productName={product.name} priceMinor={product.priceMinor} variant="link" />
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>

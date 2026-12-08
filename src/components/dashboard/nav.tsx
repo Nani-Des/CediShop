@@ -4,11 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
-const LINKS = [
+const LINKS: { href: string; label: string; icon: string; soon?: string }[] = [
   { href: "/", label: "Home", icon: "🏠" },
   { href: "/products", label: "Products", icon: "📦" },
   { href: "/design", label: "Design", icon: "🎨" },
-  { href: "/orders", label: "Orders", icon: "🧾", soon: "Module 5" },
+  { href: "/orders", label: "Orders", icon: "🧾" },
   { href: "/settings", label: "Settings", icon: "⚙️" },
 ];
 

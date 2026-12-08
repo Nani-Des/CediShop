@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_CART_LINES, MAX_LINE_QUANTITY } from "./cart-limits";
 import { parseCedis } from "./money";
 import { isValidSlug } from "./platform";
 import { FONT_NAMES, PALETTE_NAMES } from "./theme";
@@ -270,3 +271,88 @@ export const designSchema = z.object({
     return result.data;
   }),
 });
+
+// ─── Checkout & fulfillment ─────────────────────────────────────────────────
+
+export { MAX_CART_LINES, MAX_LINE_QUANTITY } from "./cart-limits";
+
+/** For inputs that are only on the page sometimes (hidden when their option is off). */
+const sometimes = <T extends z.ZodType>(schema: T) => z.preprocess((v) => v ?? "", schema);
+
+export const cartItemsSchema = z
+  .array(
+    z.object({
+      productId: z.uuid(),
+      quantity: z.number().int().min(1).max(MAX_LINE_QUANTITY),
+    }),
+  )
+  .min(1, "Your cart is empty")
+  .max(MAX_CART_LINES, `Orders are limited to ${MAX_CART_LINES} different items`)
+  .refine((items) => new Set(items.map((i) => i.productId)).size === items.length, "Duplicate items in cart");
+
+export const checkoutSchema = z
+  .object({
+    name: z.string().trim().min(2, "Enter your name").max(80),
+    phone: ghanaPhone,
+    email: sometimes(
+      z
+        .string()
+        .trim()
+        .toLowerCase()
+        .transform((v) => v || null)
+        .pipe(z.email("Enter a valid email, or leave it empty").nullable()),
+    ),
+    method: z.enum(["pickup", "delivery"], "Choose pickup or delivery"),
+    // Only on the page when delivery is selected.
+    address: sometimes(optionalText(300)),
+    notes: sometimes(optionalText(500)),
+    items: z.string().transform((raw, ctx) => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        ctx.addIssue({ code: "custom", message: "Your cart couldn't be read. Please refresh the page." });
+        return z.NEVER;
+      }
+      const result = cartItemsSchema.safeParse(parsed);
+      if (!result.success) {
+        ctx.addIssue({ code: "custom", message: result.error.issues[0]?.message ?? "Invalid cart" });
+        return z.NEVER;
+      }
+      return result.data;
+    }),
+    /** What the shopper saw in their cart, in pesewas — used to detect price changes. */
+    expectedSubtotal: z.coerce.number().int().nonnegative(),
+    /** Honeypot: hidden from people, filled in by spam bots. */
+    website: z.string().max(0, "Spam check failed").optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.method === "delivery" && (!v.address || v.address.length < 5)) {
+      ctx.addIssue({ code: "custom", path: ["address"], message: "Tell us where to deliver — hall, room, landmark" });
+    }
+  });
+
+export type CheckoutInput = z.infer<typeof checkoutSchema>;
+
+export const fulfillmentSchema = z
+  .object({
+    pickupEnabled: checkbox,
+    pickupInstructions: sometimes(optionalText(300)),
+    deliveryEnabled: checkbox,
+    deliveryFee: sometimes(cedis("delivery fee")),
+    deliveryNote: sometimes(optionalText(300)),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.pickupEnabled && !v.deliveryEnabled) {
+      ctx.addIssue({ code: "custom", path: ["pickupEnabled"], message: "Offer at least one way to get orders" });
+    }
+  })
+  .transform((v) => ({
+    pickup: { enabled: v.pickupEnabled, ...(v.pickupInstructions ? { instructions: v.pickupInstructions } : {}) },
+    delivery: {
+      enabled: v.deliveryEnabled,
+      // Empty fee = free delivery.
+      feeMinor: v.deliveryFee ?? 0,
+      ...(v.deliveryNote ? { note: v.deliveryNote } : {}),
+    },
+  }));

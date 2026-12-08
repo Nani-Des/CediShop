@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Shop } from "@/db/queries/storefront";
 import { imageUrl } from "@/lib/images";
+import { CartButton } from "./cart-ui";
 import { PROTOCOL, ROOT_DOMAIN } from "@/lib/platform";
 
 export function StoreHeader({ shop }: { shop: Shop }) {
@@ -21,7 +22,7 @@ export function StoreHeader({ shop }: { shop: Shop }) {
             {shop.name}
           </span>
         </Link>
-        <nav className="flex items-center gap-5 text-sm bold:font-semibold bold:uppercase">
+        <nav className="flex items-center gap-3 text-sm sm:gap-5 bold:font-semibold bold:uppercase">
           <Link href="/#products" className="hidden hover:text-store-primary sm:inline">
             Shop
           </Link>
@@ -31,6 +32,7 @@ export function StoreHeader({ shop }: { shop: Shop }) {
             </Link>
           )}
           <SearchBox />
+          <CartButton />
         </nav>
       </div>
     </header>

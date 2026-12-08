@@ -22,3 +22,10 @@ export function toCedisInput(minor: number | null | undefined) {
   if (minor == null) return "";
   return (minor / 100).toFixed(2).replace(/\.00$/, "");
 }
+
+const accra = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Accra" });
+
+/** "8 Dec 2026, 14:05" in Ghana time, whatever timezone the server runs in. */
+export function formatDateTime(d: Date | string) {
+  return accra.format(new Date(d));
+}
