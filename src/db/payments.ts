@@ -1,0 +1,148 @@
+import { randomBytes } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { orderItems, orders, products, tenants } from "@/db/schema";
+import { orderIdFromReference, PAYMENT_WINDOW_MINUTES, paymentEmail, paymentExpired, paymentReference } from "@/lib/payments";
+import { initializeTransaction, PaystackError, verifyTransaction } from "@/lib/paystack";
+import { shopBaseUrl } from "@/lib/platform";
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
+
+/**
+ * Cancels online orders that were never paid within the payment window and
+ * puts their stock back. Runs at checkout (so a shopper never sees stock held
+ * by an abandoned payment) and from the cron route. Returns the affected shops.
+ */
+export async function releaseExpiredOrders(ex: Executor, tenantId?: string): Promise<string[]> {
+  const rows = await ex.execute<{ tenant_id: string }>(sql`
+    with expired as (
+      update ${orders} set status = 'cancelled', updated_at = now()
+      where payment_status = 'awaiting' and status = 'pending'
+        and created_at < now() - make_interval(mins => ${PAYMENT_WINDOW_MINUTES})
+        ${tenantId ? sql`and tenant_id = ${tenantId}` : sql``}
+      returning id, tenant_id
+    ), restocked as (
+      update ${products} p set stock = p.stock + x.qty
+      from (
+        select oi.product_id, sum(oi.quantity)::int as qty
+        from ${orderItems} oi join expired e on e.id = oi.order_id
+        group by oi.product_id
+      ) x
+      where p.id = x.product_id and p.stock is not null
+      returning p.id
+    )
+    select distinct tenant_id from expired`);
+  return [...rows].map((r) => r.tenant_id);
+}
+
+/**
+ * Starts (or restarts) Paystack payment for an online order and returns the
+ * URL of Paystack's payment page. Each attempt gets a fresh reference.
+ */
+export async function startPayment(tenantId: string, orderId: string): Promise<string> {
+  const [row] = await db
+    .select({
+      order: {
+        id: orders.id,
+        number: orders.number,
+        status: orders.status,
+        paymentStatus: orders.paymentStatus,
+        totalMinor: orders.totalMinor,
+        platformFeeMinor: orders.platformFeeMinor,
+        customerEmail: orders.customerEmail,
+        customerPhone: orders.customerPhone,
+        createdAt: orders.createdAt,
+      },
+      shop: { slug: tenants.slug, customDomain: tenants.customDomain, subaccount: tenants.paystackSubaccountCode },
+    })
+    .from(orders)
+    .innerJoin(tenants, eq(tenants.id, orders.tenantId))
+    .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)))
+    .limit(1);
+
+  if (!row || row.order.paymentStatus !== "awaiting") throw new PaystackError("This order doesn't need paying online.");
+  if (row.order.status === "cancelled" || paymentExpired(row.order.createdAt)) {
+    throw new PaystackError("This order expired because payment wasn't completed in time. Please order again.");
+  }
+  if (!row.shop.subaccount) throw new PaystackError("This shop can't take online payments right now.");
+
+  const reference = paymentReference(row.order.id, randomBytes(4).toString("hex"));
+  const { authorization_url } = await initializeTransaction({
+    email: paymentEmail(row.order.customerEmail, row.order.customerPhone),
+    amountMinor: row.order.totalMinor,
+    reference,
+    callbackUrl: `${shopBaseUrl(row.shop)}/order/${row.order.id}?placed=1`,
+    subaccount: row.shop.subaccount,
+    platformFeeMinor: row.order.platformFeeMinor,
+    metadata: { order_id: row.order.id, order_number: row.order.number, tenant_id: tenantId },
+  });
+  await db.update(orders).set({ paymentRef: reference }).where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)));
+  return authorization_url;
+}
+
+export type PaymentResult =
+  | { status: "paid"; tenantId: string; orderId: string; reinstated: boolean }
+  | { status: "pending" | "failed" | "unknown" };
+
+/**
+ * Asks Paystack whether a payment succeeded and, if so, marks the order paid.
+ * Safe to call any number of times (callback page + webhook both call it).
+ * Never trusts the caller: amount, currency and the receiving subaccount must
+ * all match the order before it counts as paid.
+ */
+export async function confirmPayment(reference: string): Promise<PaymentResult> {
+  const orderId = orderIdFromReference(reference);
+  if (!orderId) return { status: "unknown" };
+
+  const [row] = await db
+    .select({
+      tenantId: orders.tenantId,
+      paymentStatus: orders.paymentStatus,
+      totalMinor: orders.totalMinor,
+      subaccount: tenants.paystackSubaccountCode,
+    })
+    .from(orders)
+    .innerJoin(tenants, eq(tenants.id, orders.tenantId))
+    .where(eq(orders.id, orderId))
+    .limit(1);
+  if (!row || row.paymentStatus === "on_fulfillment") return { status: "unknown" };
+  if (row.paymentStatus === "paid") return { status: "paid", tenantId: row.tenantId, orderId, reinstated: false };
+
+  const tx = await verifyTransaction(reference);
+  if (tx.status !== "success") {
+    return { status: ["failed", "abandoned", "reversed"].includes(tx.status) ? "failed" : "pending" };
+  }
+  if (tx.amount !== row.totalMinor || tx.currency !== "GHS" || !row.subaccount || tx.subaccount?.subaccount_code !== row.subaccount) {
+    console.error(`[payments] ${reference}: Paystack transaction doesn't match order ${orderId}`, {
+      amount: tx.amount,
+      expected: row.totalMinor,
+      currency: tx.currency,
+    });
+    return { status: "failed" };
+  }
+
+  return db.transaction(async (t) => {
+    const [order] = await t
+      .select({ status: orders.status, paymentStatus: orders.paymentStatus })
+      .from(orders)
+      .where(eq(orders.id, orderId))
+      .for("update");
+    if (order.paymentStatus === "paid") return { status: "paid", tenantId: row.tenantId, orderId, reinstated: false } as const;
+
+    // Paid after the payment window closed: the order was cancelled and its
+    // stock released. The customer has paid, so bring the order back.
+    const reinstated = order.status === "cancelled";
+    await t
+      .update(orders)
+      .set({ paymentStatus: "paid", paidAt: new Date(), paymentRef: reference, ...(reinstated ? { status: "pending" as const } : {}) })
+      .where(eq(orders.id, orderId));
+    if (reinstated) {
+      await t.execute(sql`
+        update ${products} p set stock = greatest(p.stock - x.qty, 0)
+        from (select product_id, sum(quantity)::int as qty from ${orderItems} where order_id = ${orderId} group by product_id) x
+        where p.id = x.product_id and p.stock is not null`);
+    }
+    return { status: "paid", tenantId: row.tenantId, orderId, reinstated } as const;
+  });
+}

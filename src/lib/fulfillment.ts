@@ -28,5 +28,5 @@ export function availableMethods(f: Fulfillment | null | undefined): DeliveryMet
   return methods.length ? methods : ["pickup"];
 }
 
-/** Until online payment lands (Module 6), customers pay the shop directly. */
+/** payment_provider for orders the customer pays the shop for directly (cash/MoMo on pickup or delivery). */
 export const PAY_ON_FULFILLMENT = "pay_on_fulfillment";

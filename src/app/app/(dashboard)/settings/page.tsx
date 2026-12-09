@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { FulfillmentForm } from "@/components/dashboard/fulfillment-form";
 import { LogoForm } from "@/components/dashboard/logo-form";
+import { PaymentsCard } from "@/components/dashboard/payments-card";
 import { ShopForm } from "@/components/dashboard/shop-form";
 import { requireShop } from "@/lib/auth/dal";
 import { DEFAULT_FULFILLMENT } from "@/lib/fulfillment";
@@ -31,6 +32,9 @@ async function Settings() {
       <div className="mb-8 grid items-start gap-6 lg:grid-cols-2">
         <LogoForm key={shop.id} logoUrl={shop.theme?.logoUrl ?? null} />
         <FulfillmentForm key={`f-${shop.id}`} initial={shop.fulfillment ?? DEFAULT_FULFILLMENT} />
+      </div>
+      <div className="mb-8">
+        <PaymentsCard shop={shop} />
       </div>
       {/* key: remount the form when switching between shops */}
       <ShopForm

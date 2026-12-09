@@ -1,7 +1,10 @@
 import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { customers, orderItems, orders, products, tenants } from "@/db/schema";
-import { availableMethods, PAY_ON_FULFILLMENT } from "@/lib/fulfillment";
+import { releaseExpiredOrders } from "@/db/payments";
+import { availableMethods } from "@/lib/fulfillment";
+import { availablePayments, PAY_ON_FULFILLMENT, PAYSTACK, platformFee } from "@/lib/payments";
+import { paystackConfigured } from "@/lib/paystack";
 import type { CheckoutInput } from "@/lib/validation";
 
 /** A problem the shopper can fix (sold out, price changed…). The message is shown to them. */
@@ -30,11 +33,24 @@ export async function placeOrder(tenantId: string, input: CheckoutInput) {
       .update(tenants)
       .set({ nextOrderNumber: sql`${tenants.nextOrderNumber} + 1` })
       .where(and(eq(tenants.id, tenantId), eq(tenants.status, "active")))
-      .returning({ number: sql<number>`${tenants.nextOrderNumber} - 1`, fulfillment: tenants.fulfillment });
+      .returning({
+        number: sql<number>`${tenants.nextOrderNumber} - 1`,
+        fulfillment: tenants.fulfillment,
+        payments: tenants.payments,
+        plan: tenants.plan,
+        subaccount: tenants.paystackSubaccountCode,
+      });
     if (!shop) throw new CheckoutError("This shop isn't taking orders right now.");
+
+    // Free stock held by online orders whose payment was abandoned.
+    await releaseExpiredOrders(tx, tenantId);
 
     if (!availableMethods(shop.fulfillment).includes(input.method)) {
       throw new CheckoutError(`${input.method === "delivery" ? "Delivery" : "Pickup"} isn't available. Please choose another option.`);
+    }
+    const online = input.payment === "online";
+    if (!availablePayments(shop.payments, Boolean(shop.subaccount) && paystackConfigured()).includes(input.payment)) {
+      throw new CheckoutError(online ? "Online payment isn't available right now. Please choose another way to pay." : "Please pay online for this order.");
     }
 
     // 2. Current prices and availability — only this shop's visible products.
@@ -98,12 +114,15 @@ export async function placeOrder(tenantId: string, input: CheckoutInput) {
         subtotalMinor,
         deliveryFeeMinor,
         totalMinor: subtotalMinor + deliveryFeeMinor,
-        paymentProvider: PAY_ON_FULFILLMENT,
+        paymentProvider: online ? PAYSTACK : PAY_ON_FULFILLMENT,
+        // Online orders wait for Paystack to confirm; stock stays held meanwhile.
+        paymentStatus: online ? "awaiting" : "on_fulfillment",
+        platformFeeMinor: online ? platformFee(subtotalMinor, shop.plan) : 0,
         deliveryMethod: input.method,
         deliveryAddress: input.method === "delivery" ? input.address : null,
         notes: input.notes,
       })
-      .returning({ id: orders.id, number: orders.number });
+      .returning({ id: orders.id, number: orders.number, paymentStatus: orders.paymentStatus });
 
     await tx.insert(orderItems).values(
       lines.map(({ product, quantity }) => ({

@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useActionState, useEffect, useState, useTransition, type FormEvent } from "react";
-import { checkout, refreshCart, type CheckoutState } from "@/app/s/store-actions";
+import { checkout, payOrder, refreshCart, type CheckoutState } from "@/app/s/store-actions";
 import { MAX_LINE_QUANTITY } from "@/lib/cart-limits";
 import type { DeliveryMethod, Fulfillment } from "@/lib/fulfillment";
 import { imageUrl } from "@/lib/images";
+import type { PaymentChoice } from "@/lib/payments";
 import { formatMoney } from "@/lib/money";
 import { cart, useCart, type CartLine } from "./cart-store";
 import { storeButton } from "./product";
@@ -200,7 +201,7 @@ function Notice({ children, tone = "info" }: { children: React.ReactNode; tone?:
 
 // ─── Checkout ───────────────────────────────────────────────────────────────
 
-export function CheckoutForm({ methods, fulfillment }: { methods: DeliveryMethod[]; fulfillment: Fulfillment }) {
+export function CheckoutForm({ methods, fulfillment, payments }: { methods: DeliveryMethod[]; fulfillment: Fulfillment; payments: PaymentChoice[] }) {
   const { lines, subtotalMinor, notice, setNotice } = useSyncedCart();
   const [state, formAction, pending] = useActionState(async (prev: CheckoutState, data: FormData) => {
     const result = await checkout(prev, data);
@@ -214,6 +215,8 @@ export function CheckoutForm({ methods, fulfillment }: { methods: DeliveryMethod
   }, {} as CheckoutState);
   const [, startTransition] = useTransition();
   const [method, setMethod] = useState<DeliveryMethod>(methods[0]);
+  const [payment, setPayment] = useState<PaymentChoice>(payments[0]);
+  const payOnline = payment === "online";
   const e = state.fieldErrors ?? {};
   const v = state.values ?? {};
   const deliveryFee = method === "delivery" ? fulfillment.delivery.feeMinor : 0;
@@ -298,6 +301,28 @@ export function CheckoutForm({ methods, fulfillment }: { methods: DeliveryMethod
             <textarea id="notes" name="notes" rows={2} defaultValue={v.notes} placeholder="e.g. Less pepper, please" className={input} />
           </CheckoutField>
         </fieldset>
+
+        {payments.length > 1 ? (
+          <fieldset className="space-y-3">
+            <legend className="mb-2 text-lg font-semibold">How do you want to pay?</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {payments.map((p) => (
+                <label
+                  key={p}
+                  className={`cursor-pointer rounded-store border-2 p-4 transition ${payment === p ? "border-store-primary" : "border-store-muted/20 hover:border-store-muted/40"}`}
+                >
+                  <input type="radio" name="payment" value={p} checked={payment === p} onChange={() => setPayment(p)} className="sr-only" />
+                  <span className="block font-medium">{p === "online" ? "Pay now" : `Pay on ${method === "delivery" ? "delivery" : "pickup"}`}</span>
+                  <span className="mt-1 block text-sm text-store-muted">
+                    {p === "online" ? "Mobile Money or card, securely through Paystack." : "Cash or Mobile Money to the shop."}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : (
+          <input type="hidden" name="payment" value={payment} />
+        )}
       </div>
 
       <aside className="h-fit space-y-4 rounded-store bg-store-surface p-6 bold:border-2 bold:border-store-fg">
@@ -321,10 +346,12 @@ export function CheckoutForm({ methods, fulfillment }: { methods: DeliveryMethod
           <span className="tabular-nums">{formatMoney(subtotalMinor + deliveryFee)}</span>
         </div>
         <p className="text-sm text-store-muted">
-          💵 Pay the shop when you {method === "delivery" ? "receive your order" : "pick it up"} — cash or Mobile Money.
+          {payOnline
+            ? "🔒 You'll pay with Mobile Money or card on Paystack's secure page, then come back here."
+            : `💵 Pay the shop when you ${method === "delivery" ? "receive your order" : "pick it up"} — cash or Mobile Money.`}
         </p>
         <button type="submit" disabled={pending} className={`${storeButton} w-full disabled:opacity-60`}>
-          {pending ? "Placing order…" : "Place order"}
+          {pending ? (payOnline ? "Taking you to payment…" : "Placing order…") : payOnline ? `Pay ${formatMoney(subtotalMinor + deliveryFee)}` : "Place order"}
         </button>
       </aside>
     </form>
@@ -356,4 +383,18 @@ function Row({ label, value }: { label: string; value: string }) {
 export function ClearCart() {
   useEffect(() => cart.clear(), []);
   return null;
+}
+
+/** Receipt page: retry Paystack for an online order that isn't paid yet. */
+export function PayNow({ orderId, label }: { orderId: string; label: string }) {
+  const [state, formAction, pending] = useActionState(payOrder, {});
+  return (
+    <form action={formAction} className="w-full space-y-3">
+      <input type="hidden" name="orderId" value={orderId} />
+      {state.error && <Notice tone="error">{state.error}</Notice>}
+      <button type="submit" disabled={pending} className={`${storeButton} w-full disabled:opacity-60`}>
+        {pending ? "Taking you to payment…" : label}
+      </button>
+    </form>
+  );
 }

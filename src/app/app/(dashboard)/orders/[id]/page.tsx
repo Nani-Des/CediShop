@@ -3,10 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
-import { OrderStatusBadge } from "@/components/dashboard/order-status";
+import { OrderStatusBadge, PaymentBadge } from "@/components/dashboard/order-status";
 import { getOrder } from "@/db/orders";
 import { requireShop } from "@/lib/auth/dal";
 import { formatDateTime, formatMoney } from "@/lib/money";
+import { estimatedPayout, paymentExpired } from "@/lib/payments";
 import { toWhatsAppNumber } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "Order" };
@@ -40,6 +41,7 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
     <div className="mt-2 space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">Order #{order.number}</h1>
+        <PaymentBadge paymentStatus={order.paymentStatus} status={order.status} />
         <OrderStatusBadge status={order.status} />
         <span className="text-sm text-slate-500">{formatDateTime(order.createdAt)}</span>
       </div>
@@ -72,9 +74,32 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
               <dd className="tabular-nums">{formatMoney(order.totalMinor)}</dd>
             </div>
           </dl>
-          <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            💵 Customer pays you on {delivery ? "delivery" : "pickup"} (cash or Mobile Money).
-          </p>
+          {order.paymentStatus === "paid" ? (
+            <div className="mt-4 space-y-1 rounded-lg bg-emerald-50 px-3 py-3 text-sm text-emerald-900">
+              <p className="font-medium">✓ Paid online{order.paidAt ? ` · ${formatDateTime(order.paidAt)}` : ""}</p>
+              <dl className="space-y-0.5 text-emerald-800">
+                <div className="flex justify-between">
+                  <dt>CediShop fee</dt>
+                  <dd className="tabular-nums">−{formatMoney(order.platformFeeMinor)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt>You receive (about, after Paystack&apos;s fee)</dt>
+                  <dd className="tabular-nums">{formatMoney(estimatedPayout(order.totalMinor, order.platformFeeMinor))}</dd>
+                </div>
+              </dl>
+              {order.paymentRef && <p className="break-all pt-1 text-xs text-emerald-700">Paystack reference: {order.paymentRef}</p>}
+            </div>
+          ) : order.paymentStatus === "awaiting" ? (
+            <p className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
+              {order.status === "cancelled" || paymentExpired(order.createdAt)
+                ? "⌛ The customer didn't finish paying, so this order was cancelled and its stock released."
+                : "💳 Waiting for the customer to finish paying online. Don't prepare it yet — it moves to New once paid."}
+            </p>
+          ) : (
+            <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              💵 Customer pays you on {delivery ? "delivery" : "pickup"} (cash or Mobile Money).
+            </p>
+          )}
         </section>
 
         <aside className="space-y-6">

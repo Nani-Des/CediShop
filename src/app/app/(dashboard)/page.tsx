@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { CopyButton } from "@/components/dashboard/nav";
 import { db } from "@/db";
 import { products } from "@/db/schema";
-import { countOrdersByStatus } from "@/db/queries/orders";
+import { countOrders } from "@/db/queries/orders";
 import { requireShop } from "@/lib/auth/dal";
 import { storeUrl } from "@/lib/platform";
 
@@ -23,7 +23,7 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
   const url = storeUrl(shop.slug);
   const [[{ value: productCount }], orderCounts] = await Promise.all([
     db.select({ value: count() }).from(products).where(eq(products.tenantId, shop.id)),
-    countOrdersByStatus(shop.id),
+    countOrders(shop.id),
   ]);
   const newOrders = orderCounts.pending ?? 0;
   const f = shop.fulfillment;
@@ -33,7 +33,7 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
     { done: true, label: "Create your shop" },
     { done: productCount > 0, label: "Add your first product", href: "/products/new" },
     { done: deliveryConfigured, label: "Set up delivery & pickup", href: "/settings" },
-    { done: false, label: "Set up Mobile Money payouts", note: "Module 6" },
+    { done: Boolean(shop.paystackSubaccountCode), label: "Connect Mobile Money or bank for online payments", href: "/settings#payments" },
     { done: false, label: "Share your shop link with customers" },
   ];
   const shareText = `Check out ${shop.name} — order online here: ${url}`;
@@ -111,7 +111,6 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
               ) : (
                 <span className={s.done ? "text-slate-400 line-through" : ""}>{s.label}</span>
               )}
-              {!s.done && "note" in s && s.note && <span className="text-xs text-slate-400">({s.note})</span>}
             </li>
           ))}
         </ul>

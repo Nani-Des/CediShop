@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
 import { escapeLike } from "@/db/like";
 import { DEFAULT_FULFILLMENT } from "@/lib/fulfillment";
+import { DEFAULT_PAYMENT_OPTIONS } from "@/lib/payments";
 import { categories, products, tenants, tenantThemes } from "@/db/schema";
 import { DEFAULT_COLORS, DEFAULT_SECTIONS, isTemplate, type TemplateName } from "@/lib/theme";
 
@@ -46,6 +47,9 @@ export async function getShop(site: string) {
     location: tenant.location,
     customDomain: tenant.customDomain,
     fulfillment: tenant.fulfillment ?? DEFAULT_FULFILLMENT,
+    payments: tenant.payments ?? DEFAULT_PAYMENT_OPTIONS,
+    /** Only whether a payout account exists — account details never reach storefront code. */
+    hasPayout: Boolean(tenant.paystackSubaccountCode),
     updatedAt: tenant.updatedAt,
     theme: {
       template: (theme && isTemplate(theme.template) ? theme.template : "classic") as TemplateName,

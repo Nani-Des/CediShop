@@ -303,6 +303,7 @@ export const checkoutSchema = z
         .pipe(z.email("Enter a valid email, or leave it empty").nullable()),
     ),
     method: z.enum(["pickup", "delivery"], "Choose pickup or delivery"),
+    payment: z.enum(["online", "on_fulfillment"], "Choose how to pay").default("on_fulfillment"),
     // Only on the page when delivery is selected.
     address: sometimes(optionalText(300)),
     notes: sometimes(optionalText(500)),
@@ -356,3 +357,31 @@ export const fulfillmentSchema = z
       ...(v.deliveryNote ? { note: v.deliveryNote } : {}),
     },
   }));
+
+export const paymentOptionsSchema = z
+  .object({ online: checkbox, onFulfillment: checkbox })
+  .refine((v) => v.online || v.onFulfillment, { path: ["onFulfillment"], message: "Offer at least one way to pay" });
+
+export const payoutSchema = z
+  .object({
+    type: z.enum(["mobile_money", "bank"], "Choose Mobile Money or bank account"),
+    bankCode: z.string().trim().min(1, "Choose your network or bank").max(40),
+    accountNumber: z.string().trim().max(40),
+  })
+  .transform((v, ctx) => {
+    if (v.type === "mobile_money") {
+      // Paystack expects the local 10-digit number: 0241234567.
+      const phone = normalizeGhanaPhone(v.accountNumber);
+      if (!phone) {
+        ctx.addIssue({ code: "custom", path: ["accountNumber"], message: "Enter your Mobile Money number, e.g. 024 123 4567" });
+        return z.NEVER;
+      }
+      return { ...v, accountNumber: phone };
+    }
+    const digits = v.accountNumber.replace(/[\s-]/g, "");
+    if (!/^\d{6,20}$/.test(digits)) {
+      ctx.addIssue({ code: "custom", path: ["accountNumber"], message: "Enter your account number (digits only)" });
+      return z.NEVER;
+    }
+    return { ...v, accountNumber: digits };
+  });

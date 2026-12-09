@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { authUsers } from "drizzle-orm/supabase";
 import { DEFAULT_FULFILLMENT, type Fulfillment } from "@/lib/fulfillment";
+import { DEFAULT_PAYMENT_OPTIONS, type PaymentOptions, type PayoutAccount } from "@/lib/payments";
 import type { ThemeColors, ThemeSection } from "@/lib/theme";
 
 /*
@@ -44,6 +45,12 @@ export const orderStatus = pgEnum("order_status", [
   "cancelled",
   "refunded",
 ]);
+/**
+ * on_fulfillment: customer pays the shop on pickup/delivery.
+ * awaiting: online order, payment not confirmed yet (stock held for a while).
+ * paid: Paystack confirmed the payment.
+ */
+export const paymentStatus = pgEnum("payment_status", ["on_fulfillment", "awaiting", "paid"]);
 
 // ─── Tenants (shops) ────────────────────────────────────────────────────────
 
@@ -65,8 +72,12 @@ export const tenants = pgTable("tenants", {
   /** What the shop sells — used for onboarding defaults and (later) templates. */
   category: text("category"),
   currency: text("currency").notNull().default("GHS"),
-  /** Paystack subaccount that receives this shop's share of payments (Module 6). */
+  /** Paystack subaccount that receives this shop's share of online payments. */
   paystackSubaccountCode: text("paystack_subaccount_code"),
+  /** Display details of the payout account (bank/MoMo name, last 4 digits). */
+  payout: jsonb("payout").$type<PayoutAccount>(),
+  /** Which payment choices checkout offers. Edited in Settings → Payments. */
+  payments: jsonb("payments").$type<PaymentOptions>().notNull().default(DEFAULT_PAYMENT_OPTIONS),
   /** How customers can receive orders. Edited in Settings → Delivery & pickup. */
   fulfillment: jsonb("fulfillment").$type<Fulfillment>().notNull().default(DEFAULT_FULFILLMENT),
   /** Next per-shop order number (#1001, #1002…). Incremented atomically at checkout. */
@@ -200,7 +211,12 @@ export const orders = pgTable(
     deliveryFeeMinor: integer("delivery_fee_minor").notNull().default(0),
     totalMinor: integer("total_minor").notNull(),
     paymentProvider: text("payment_provider"),
+    paymentStatus: paymentStatus("payment_status").notNull().default("on_fulfillment"),
+    /** Latest Paystack reference for this order (a new one per payment attempt). */
     paymentRef: text("payment_ref").unique(),
+    /** CediShop's commission on an online order, in pesewas. */
+    platformFeeMinor: integer("platform_fee_minor").notNull().default(0),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
     deliveryMethod: text("delivery_method"),
     deliveryAddress: text("delivery_address"),
     notes: text("notes"),

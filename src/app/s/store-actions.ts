@@ -5,7 +5,9 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { CheckoutError, getCartProducts, placeOrder } from "@/db/orders";
+import { startPayment } from "@/db/payments";
 import { getShop, tenantTag } from "@/db/queries/storefront";
+import { PaystackError } from "@/lib/paystack";
 import { resolveHost } from "@/lib/platform";
 import { checkoutSchema, formValues, MAX_CART_LINES, type FormState } from "@/lib/validation";
 
@@ -46,13 +48,13 @@ export async function checkout(_prev: CheckoutState, formData: FormData): Promis
     const cartError = fieldErrors.items?.[0] ?? fieldErrors.website?.[0] ?? fieldErrors.expectedSubtotal?.[0];
     if (cartError) return { error: cartError, values };
     // Safety net: an error on a field the form doesn't show must still be visible.
-    const shown = new Set(["name", "phone", "email", "method", "address", "notes"]);
+    const shown = new Set(["name", "phone", "email", "method", "payment", "address", "notes"]);
     const hidden = Object.keys(fieldErrors).find((k) => !shown.has(k));
     if (hidden) return { error: "Something went wrong with your order details. Please refresh and try again.", values };
     return { fieldErrors, values };
   }
 
-  let order: { id: string; number: number };
+  let order: Awaited<ReturnType<typeof placeOrder>>;
   try {
     order = await placeOrder(shop.id, parsed.data);
   } catch (err) {
@@ -61,6 +63,32 @@ export async function checkout(_prev: CheckoutState, formData: FormData): Promis
   }
   // Stock just changed: refresh the shop's cached pages ("Only 3 left", "Sold out").
   updateTag(tenantTag(shop.id));
+
+  if (order.paymentStatus === "awaiting") {
+    // Off to Paystack; it sends the shopper back to the receipt page afterwards.
+    // If Paystack can't be reached, the receipt page offers "Pay now" to retry.
+    const payUrl = await startPayment(shop.id, order.id).catch((err) => {
+      if (err instanceof PaystackError) return null;
+      throw err;
+    });
+    if (payUrl) redirect(payUrl);
+    redirect(`/order/${order.id}?placed=1&payment=error`);
+  }
   // ?placed=1 tells the receipt page to empty the cart (only on this first visit).
   redirect(`/order/${order.id}?placed=1`);
+}
+
+/** Receipt page → "Pay now": a new Paystack attempt for an unpaid online order. */
+export async function payOrder(_prev: { error?: string }, formData: FormData): Promise<{ error?: string }> {
+  const shop = await currentShop();
+  const orderId = z.uuid().safeParse(formData.get("orderId"));
+  if (!shop || !orderId.success) return { error: "This order can't be paid here." };
+  let payUrl: string;
+  try {
+    payUrl = await startPayment(shop.id, orderId.data);
+  } catch (err) {
+    if (err instanceof PaystackError) return { error: err.message };
+    throw err;
+  }
+  redirect(payUrl);
 }

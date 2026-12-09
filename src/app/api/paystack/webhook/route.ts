@@ -1,0 +1,35 @@
+import { revalidateTag } from "next/cache";
+import { confirmPayment } from "@/db/payments";
+import { tenantTag } from "@/db/queries/storefront";
+import { verifyWebhookSignature } from "@/lib/paystack";
+
+/**
+ * Paystack → CediShop payment notifications. Set this URL in the Paystack
+ * dashboard (Settings → API Keys & Webhooks): https://app.<root domain>/api/paystack/webhook
+ * (the proxy skips /api, so it works on any of our hostnames).
+ *
+ * Only signed requests are accepted, and the event body is never trusted on its
+ * own: confirmPayment re-verifies the transaction with Paystack's API.
+ */
+export async function POST(request: Request) {
+  const raw = await request.text();
+  if (!verifyWebhookSignature(raw, request.headers.get("x-paystack-signature"))) {
+    return new Response("Invalid signature", { status: 401 });
+  }
+
+  let event: { event?: string; data?: { reference?: unknown } };
+  try {
+    event = JSON.parse(raw);
+  } catch {
+    return new Response("Bad JSON", { status: 400 });
+  }
+
+  if (event.event === "charge.success" && typeof event.data?.reference === "string") {
+    // Throws if Paystack can't be reached → 500, and Paystack retries later.
+    const result = await confirmPayment(event.data.reference);
+    // A late payment brought a cancelled order back and took its stock again.
+    if (result.status === "paid" && result.reinstated) revalidateTag(tenantTag(result.tenantId), "max");
+  }
+  // Acknowledge everything else so Paystack doesn't keep retrying.
+  return new Response("ok");
+}

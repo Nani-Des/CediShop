@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { OrderStatusBadge } from "@/components/dashboard/order-status";
-import { countOrdersByStatus, isOrderStatus, listOrders, ORDER_STATUS_LABELS, type OrderStatus } from "@/db/queries/orders";
+import { OrderStatusBadge, PaymentBadge } from "@/components/dashboard/order-status";
+import { countOrders, isOrderFilter, listOrders, ORDER_STATUS_LABELS, type OrderFilter } from "@/db/queries/orders";
 import { requireShop } from "@/lib/auth/dal";
 import { formatDateTime, formatMoney } from "@/lib/money";
 import { storeUrl } from "@/lib/platform";
 
 export const metadata: Metadata = { title: "Orders" };
 
-const FILTERS: (OrderStatus | "all")[] = ["all", "pending", "processing", "completed", "cancelled"];
+const FILTERS: (OrderFilter | "all")[] = ["all", "pending", "awaiting", "processing", "completed", "cancelled"];
+const filterLabel = (f: OrderFilter | "all") => (f === "all" ? "All" : f === "awaiting" ? "Awaiting payment" : ORDER_STATUS_LABELS[f]);
 
 export default function OrdersPage({ searchParams }: PageProps<"/app/orders">) {
   return (
@@ -28,9 +29,9 @@ export default function OrdersPage({ searchParams }: PageProps<"/app/orders">) {
 async function OrderList({ searchParams }: Pick<PageProps<"/app/orders">, "searchParams">) {
   const { shop } = await requireShop();
   const { status: raw } = await searchParams;
-  const status = isOrderStatus(raw) ? raw : undefined;
-  const [rows, counts] = await Promise.all([listOrders(shop.id, { status }), countOrdersByStatus(shop.id)]);
-  const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0);
+  const status = isOrderFilter(raw) ? raw : undefined;
+  const [rows, counts] = await Promise.all([listOrders(shop.id, { filter: status }), countOrders(shop.id)]);
+  const total = counts.all;
 
   if (total === 0) {
     return (
@@ -55,7 +56,9 @@ async function OrderList({ searchParams }: Pick<PageProps<"/app/orders">, "searc
       <nav className="flex gap-1 overflow-x-auto border-b border-slate-200" aria-label="Filter orders">
         {FILTERS.map((f) => {
           const active = (f === "all" && !status) || f === status;
-          const n = f === "all" ? total : (counts[f] ?? 0);
+          const n = counts[f] ?? 0;
+          // Only show "Awaiting payment" when there's something in it.
+          if (f === "awaiting" && !n && status !== "awaiting") return null;
           return (
             <Link
               key={f}
@@ -65,7 +68,7 @@ async function OrderList({ searchParams }: Pick<PageProps<"/app/orders">, "searc
                 active ? "border-emerald-600 text-emerald-700" : "border-transparent text-slate-500 hover:text-slate-800"
               }`}
             >
-              {f === "all" ? "All" : ORDER_STATUS_LABELS[f]} <span className="text-xs text-slate-400">{n}</span>
+              {filterLabel(f)} <span className="text-xs text-slate-400">{n}</span>
             </Link>
           );
         })}
@@ -87,6 +90,7 @@ async function OrderList({ searchParams }: Pick<PageProps<"/app/orders">, "searc
                   </span>
                 </span>
                 <span className="font-medium tabular-nums">{formatMoney(o.totalMinor)}</span>
+                <PaymentBadge paymentStatus={o.paymentStatus} status={o.status} />
                 <OrderStatusBadge status={o.status} />
               </Link>
             </li>

@@ -12,8 +12,8 @@ Modules are built in order: each one depends only on those before it.
 | 3 | **Merchant dashboard: catalogue** | Products & categories CRUD, stock, image upload (Cloudinary), logo upload | ✅ Done |
 | 4 | **Storefront & theming engine** | 2–3 templates, section-based theme editor, product pages, search, categories, SEO & per-shop metadata | ✅ Done |
 | 5 | **Cart, checkout & orders** | Cart, guest checkout, delivery/pickup options, order creation with per-shop order numbers | ✅ Done |
-| 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | ⏳ Next |
-| 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | |
+| 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | ✅ Done |
+| 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | ⏳ Next |
 | 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | |
 | 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | |
 | 10 | **Super admin & plans** | `admin.cedishop.com`: approve/suspend shops, plans (Free/Pro), platform metrics | |
@@ -47,6 +47,14 @@ Modules are built in order: each one depends only on those before it.
 - Delivery zones / distance-based fees → Module 11 (one flat fee for now)
 - Rate limiting checkout → Module 12 (a honeypot field blocks simple bots for now)
 - Customer accounts / order history → only if shops ask (guest checkout by phone)
+
+## Deferred from Module 6
+
+- Refunds (Paystack refund API from the order page) → Module 7, with order status changes
+- Scheduling `/api/cron/expire-orders` every 10 minutes (`vercel.json` crons) → Module 12 deploy
+- Plan upgrades (Free → Pro, 5% → 2%) → Module 10; the rates already follow `tenants.plan`
+- Payout history / settlement reports in the dashboard → Module 11 analytics
+- A real run against Paystack **test mode** once keys exist (built and tested against a local stand-in API)
 
 ## Key conventions
 

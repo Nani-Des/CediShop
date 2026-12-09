@@ -70,7 +70,9 @@ src/
     page.tsx                platform marketing site
     s/[site]/               storefront (one per shop, themed): home, /p, /c, /search,
                             /cart, /checkout, /order/[id], plus sitemap.xml and robots.txt
-    s/store-actions.ts      Server Actions for shoppers: refresh cart, place order
+    s/store-actions.ts      Server Actions for shoppers: refresh cart, place order, pay now
+    api/paystack/webhook/   Paystack payment notifications (signed)
+    api/cron/expire-orders/ cancels unpaid online orders, releases their stock
     app/                    merchant dashboard (app.cedishop.com)
       (auth)/               login, signup, forgot/reset password, check-email
       auth/callback/        landing route for Supabase email links
@@ -78,11 +80,13 @@ src/
       (dashboard)/          home, products (+ categories), orders, design, settings
       actions.ts            Server Actions: auth + shop create/update
       catalog-actions.ts    Server Actions: products, categories, uploads, logo
+      payment-actions.ts    Server Actions: payout account, payment options
     admin/                  super admin         (Module 10)
   components/store/         storefront UI (sections.tsx = homepage sections & heroes)
   db/schema.ts              all tables (every business table has tenant_id)
   db/queries/               tenant-scoped data access
   db/orders.ts              placeOrder: the checkout transaction
+  db/payments.ts            start/confirm Paystack payments, expire unpaid orders
   lib/platform.ts           root domain, reserved subdomains, host parsing
   lib/theme.ts              palettes, fonts, CSS variable mapping
   lib/auth/dal.ts           requireUser / requireShop / requireOwner
@@ -91,6 +95,8 @@ src/
   lib/images.ts             Cloudinary URL resizing + "is this shop's own upload?" check
   lib/cloudinary.ts         signed-upload tickets (server only)
   lib/fulfillment.ts        a shop's pickup/delivery options
+  lib/payments.ts           commission, payment choices, references (pure rules)
+  lib/paystack.ts           Paystack API client + webhook signature check
 scripts/                    migrate, seed, test runner
 drizzle/                    generated SQL migrations
 ```
@@ -151,9 +157,32 @@ drizzle/                    generated SQL migrations
   shoppers can't both buy the last item), upserts the customer, and saves the
   order with a snapshot of names, prices and contact details.
 - Each shop chooses pickup and/or delivery (flat fee) in **Settings**.
-  Payment is "pay on pickup/delivery" until Paystack (Module 6).
 - The receipt page (`/order/<id>`) is scoped to the shop and offers a
   "send order on WhatsApp" link; merchants see orders under **Orders**.
+
+## Payments (Paystack)
+
+- A merchant connects a **Mobile Money or bank account** in Settings → Payments.
+  That creates a Paystack **subaccount** for the shop; we store its code and only
+  the last 4 digits of the account.
+- Shops choose what checkout offers: **pay now** (MoMo/card via Paystack),
+  **pay on pickup/delivery**, or both.
+- Paying online: the order is created first (stock held, payment status
+  `awaiting`), then the shopper goes to Paystack. Each charge is **split**
+  automatically: CediShop's commission — **5% on Free, 2% on Pro, of the items
+  only** (`transaction_charge`) — and the rest to the shop's subaccount, which
+  also bears Paystack's fee (`bearer: subaccount`).
+- An order becomes `paid` only after we **verify the transaction with Paystack**
+  (amount, currency and receiving subaccount must match). Both the return
+  page (`/order/<id>?reference=…`) and the **webhook** do this; it's idempotent.
+  Webhooks must carry a valid `x-paystack-signature` (HMAC-SHA512).
+- Unpaid online orders expire after **30 minutes**: cancelled, stock back on the
+  shelf (at checkout, and via `/api/cron/expire-orders`). A payment that still
+  arrives later brings the order back.
+- Without `PAYSTACK_SECRET_KEY`, everything works except online payment.
+- **Testing locally:** Paystack can't reach `localhost` webhooks, but the return
+  page confirms payments on its own. To test webhooks, expose the dev server
+  with a tunnel (e.g. `ngrok http 3000`) and set its URL in Paystack test mode.
 
 ## Database
 

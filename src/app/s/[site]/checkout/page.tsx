@@ -5,6 +5,8 @@ import { CheckoutForm } from "@/components/store/cart-ui";
 import { sectionHeading } from "@/components/store/product";
 import { getShop } from "@/db/queries/storefront";
 import { availableMethods } from "@/lib/fulfillment";
+import { availablePayments } from "@/lib/payments";
+import { paystackConfigured } from "@/lib/paystack";
 
 export const metadata: Metadata = { title: "Checkout", robots: { index: false } };
 
@@ -23,5 +25,11 @@ async function Checkout({ params }: Pick<PageProps<"/s/[site]/checkout">, "param
   const { site } = await params;
   const shop = await getShop(site);
   if (!shop) notFound();
-  return <CheckoutForm methods={availableMethods(shop.fulfillment)} fulfillment={shop.fulfillment} />;
+  return (
+    <CheckoutForm
+      methods={availableMethods(shop.fulfillment)}
+      fulfillment={shop.fulfillment}
+      payments={availablePayments(shop.payments, shop.hasPayout && paystackConfigured())}
+    />
+  );
 }
