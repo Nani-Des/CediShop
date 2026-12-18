@@ -54,7 +54,7 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
         >
           <span>
             <span className="block text-lg font-semibold text-amber-900">
-              🛎️ {newOrders} new order{newOrders === 1 ? "" : "s"}
+              🛎️ {newOrders} new order{newOrders === 1 ? "" : "s"} or booking{newOrders === 1 ? "" : "s"}
             </span>
             <span className="text-sm text-amber-800">Contact the customer to confirm.</span>
           </span>

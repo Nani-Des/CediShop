@@ -14,6 +14,7 @@ import { isOAuthProviderEnabled } from "@/lib/supabase/providers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { buildThemeColors, DEFAULT_SECTIONS, type PaletteName } from "@/lib/theme";
 import {
+  bookingSettingsSchema,
   emailSchema,
   formValues,
   fulfillmentSchema,
@@ -228,4 +229,14 @@ export async function updateFulfillment(_prev: FormState, formData: FormData): P
   await db.update(tenants).set({ fulfillment: parsed.data }).where(eq(tenants.id, shop.id));
   updateTag(tenantTag(shop.id));
   return { ok: true, message: "Saved — checkout shows these options now.", values };
+}
+
+export async function updateBookingSettings(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { shop } = await requireOwner();
+  const parsed = bookingSettingsSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+
+  await db.update(tenants).set({ booking: parsed.data }).where(eq(tenants.id, shop.id));
+  updateTag(tenantTag(shop.id));
+  return { ok: true, message: "Saved — customers see these times now." };
 }

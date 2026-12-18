@@ -4,9 +4,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AddToCart } from "@/components/store/cart-ui";
 import { ProductGallery } from "@/components/store/gallery";
-import { Price, ProductGrid, ProductImage, sectionHeading, StockBadge, WhatsAppOrderButton } from "@/components/store/product";
+import { Price, ProductGrid, ProductImage, sectionHeading, StockBadge, storeButton, WhatsAppOrderButton } from "@/components/store/product";
 import { getCategories, getProduct, getRelatedProducts, getShop, type Shop } from "@/db/queries/storefront";
 import type { Product } from "@/db/schema";
+import { DEFAULT_DURATION, durationLabel, whereText } from "@/lib/booking";
 import { imageUrl } from "@/lib/images";
 import { shopBaseUrl } from "@/lib/platform";
 
@@ -86,20 +87,31 @@ async function ProductDetails({ params }: Pick<PageProps<"/s/[site]/p/[slug]">, 
             <Price priceMinor={product.priceMinor} compareAtPriceMinor={product.compareAtPriceMinor} />
           </div>
           {product.description && <p className="whitespace-pre-line leading-relaxed text-store-muted">{product.description}</p>}
+          {product.type === "service" && (
+            <p className="text-sm">
+              🕒 {durationLabel(product.durationMinutes ?? DEFAULT_DURATION)} · 📍 {whereText(product.serviceLocation ?? "shop", shop.location, null)}
+            </p>
+          )}
           {soldOut ? (
             <p className="font-medium text-store-muted">Currently sold out.</p>
           ) : (
             <>
-              <AddToCart
-                product={{
-                  productId: product.id,
-                  slug: product.slug,
-                  name: product.name,
-                  priceMinor: product.priceMinor,
-                  image: product.images[0] ?? null,
-                  maxQuantity: product.stock,
-                }}
-              />
+              {product.type === "service" ? (
+                <Link href={`/book/${product.slug}`} className={`${storeButton} self-start`}>
+                  Book a time
+                </Link>
+              ) : (
+                <AddToCart
+                  product={{
+                    productId: product.id,
+                    slug: product.slug,
+                    name: product.name,
+                    priceMinor: product.priceMinor,
+                    image: product.images[0] ?? null,
+                    maxQuantity: product.stock,
+                  }}
+                />
+              )}
               {shop.whatsapp && (
                 <p className="text-sm text-store-muted">
                   Questions first? <WhatsAppOrderButton shop={shop} productName={product.name} priceMinor={product.priceMinor} variant="link" />

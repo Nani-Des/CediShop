@@ -69,15 +69,16 @@ src/
   app/
     page.tsx                platform marketing site
     s/[site]/               storefront (one per shop, themed): home, /p, /c, /search,
-                            /cart, /checkout, /order/[id], plus sitemap.xml and robots.txt
-    s/store-actions.ts      Server Actions for shoppers: refresh cart, place order, pay now
+                            /cart, /checkout, /book, /order/[id], plus sitemap.xml and robots.txt
+    s/store-actions.ts      Server Actions for shoppers: refresh cart, place order, book, pay now
     api/paystack/webhook/   Paystack payment notifications (signed)
     api/cron/expire-orders/ cancels unpaid online orders, releases their stock
     app/                    merchant dashboard (app.cedishop.com)
       (auth)/               login, signup, forgot/reset password, check-email
       auth/callback/        landing route for Supabase email links
       new-shop/             create-a-shop wizard
-      (dashboard)/          home, products (+ categories), orders, design, settings
+      (dashboard)/          home, products (+ categories), orders, bookings,
+                            design, settings
       actions.ts            Server Actions: auth + shop create/update
       catalog-actions.ts    Server Actions: products, categories, uploads, logo
       payment-actions.ts    Server Actions: payout account, payment options
@@ -87,6 +88,7 @@ src/
   db/schema.ts              all tables (every business table has tenant_id)
   db/queries/               tenant-scoped data access
   db/orders.ts              placeOrder: the checkout transaction
+  db/bookings.ts            free times, placeBooking, the merchant's agenda
   db/payments.ts            start/confirm Paystack payments, expire unpaid orders
   db/notify.ts              order alerts (SMS + email), each attempt logged
   lib/platform.ts           root domain, reserved subdomains, host parsing
@@ -97,6 +99,7 @@ src/
   lib/images.ts             Cloudinary URL resizing + "is this shop's own upload?" check
   lib/cloudinary.ts         signed-upload tickets (server only)
   lib/fulfillment.ts        a shop's pickup/delivery options
+  lib/booking.ts            opening hours, free times, capacity (pure rules)
   lib/payments.ts           commission, payment choices, references (pure rules)
   lib/paystack.ts           Paystack API client + webhook signature check
   lib/order-status.ts       order workflow: allowed steps, labels
@@ -211,6 +214,23 @@ drizzle/                    generated SQL migrations
 - Without `ARKESEL_API_KEY` / `RESEND_API_KEY`, messages are skipped and logged as
   "Not sent" on the order.
 - The customer's receipt page shows a progress tracker and the cancellation reason.
+
+## Services & bookings
+
+- A product of type **service** has a duration and a place (at the shop, at the customer's, or online).
+  Instead of "Add to cart" it has **Book a time** (`/book/<slug>`).
+- **A booking is an order for one service** (`delivery_method = 'booking'`) plus a row in `bookings` with
+  its time. Payment, commission, refunds, alerts and history all work as for orders.
+- Settings → **Bookings**: opening hours per weekday, how many customers the shop can serve at once
+  (shared by all its services), notice needed, how far ahead people can book, and days off.
+- Times are offered every 30 minutes, if the whole service fits before closing and there's room.
+  `placeBooking` (`src/db/bookings.ts`) checks again in a transaction that locks the shop's row, so
+  two customers can't both take the last place.
+- Workflow: **New → Confirmed → Completed**. A new booking holds its time until the merchant accepts or
+  cancels it; cancelling frees it. An unpaid online booking holds its time for 30 minutes. If its payment
+  arrives later and the time is gone, the order's History warns the merchant.
+- Merchants see appointments by day under **Bookings**.
+- Times are Ghana time, which is UTC all year.
 
 ## Database
 

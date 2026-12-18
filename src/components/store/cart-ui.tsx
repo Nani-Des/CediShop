@@ -6,6 +6,7 @@ import { checkout, payOrder, refreshCart, type CheckoutState } from "@/app/s/sto
 import { MAX_LINE_QUANTITY } from "@/lib/cart-limits";
 import type { DeliveryMethod, Fulfillment } from "@/lib/fulfillment";
 import { imageUrl } from "@/lib/images";
+import { payLaterWhen } from "@/lib/order-status";
 import type { PaymentChoice } from "@/lib/payments";
 import { formatMoney } from "@/lib/money";
 import { cart, useCart, type CartLine } from "./cart-store";
@@ -186,7 +187,7 @@ function Thumb({ line }: { line: CartLine }) {
   );
 }
 
-function Notice({ children, tone = "info" }: { children: React.ReactNode; tone?: "info" | "error" }) {
+export function Notice({ children, tone = "info" }: { children: React.ReactNode; tone?: "info" | "error" }) {
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
@@ -244,32 +245,19 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
     );
   }
 
-  const input =
-    "block w-full rounded-store border border-store-muted/30 bg-store-bg px-3 py-2.5 text-store-fg outline-none focus:border-store-primary aria-invalid:border-red-500";
+  const input = fieldClass;
 
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-10 lg:grid-cols-[1fr_360px]">
       <input type="hidden" name="items" value={JSON.stringify(lines.map((l) => ({ productId: l.productId, quantity: l.quantity })))} />
       <input type="hidden" name="expectedSubtotal" value={subtotalMinor} />
-      {/* Honeypot for spam bots — invisible to people and screen readers. */}
-      <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />
+      <Honeypot />
 
       <div className="space-y-8">
         {notice && <Notice>{notice}</Notice>}
         {state.error && <Notice tone="error">{state.error}</Notice>}
 
-        <fieldset className="space-y-4">
-          <legend className="mb-2 text-lg font-semibold">Your details</legend>
-          <CheckoutField label="Full name" name="name" error={e.name?.[0]}>
-            <input id="name" name="name" autoComplete="name" defaultValue={v.name} className={input} aria-invalid={!!e.name || undefined} required />
-          </CheckoutField>
-          <CheckoutField label="Phone number" name="phone" error={e.phone?.[0]} hint="The shop will call or WhatsApp you about your order.">
-            <input id="phone" name="phone" type="tel" autoComplete="tel" placeholder="024 123 4567" defaultValue={v.phone} className={input} aria-invalid={!!e.phone || undefined} required />
-          </CheckoutField>
-          <CheckoutField label="Email (optional)" name="email" error={e.email?.[0]}>
-            <input id="email" name="email" type="email" autoComplete="email" defaultValue={v.email} className={input} aria-invalid={!!e.email || undefined} />
-          </CheckoutField>
-        </fieldset>
+        <CustomerFields e={e} v={v} />
 
         <fieldset className="space-y-3">
           <legend className="mb-2 text-lg font-semibold">How do you want to get it?</legend>
@@ -302,27 +290,7 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
           </CheckoutField>
         </fieldset>
 
-        {payments.length > 1 ? (
-          <fieldset className="space-y-3">
-            <legend className="mb-2 text-lg font-semibold">How do you want to pay?</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {payments.map((p) => (
-                <label
-                  key={p}
-                  className={`cursor-pointer rounded-store border-2 p-4 transition ${payment === p ? "border-store-primary" : "border-store-muted/20 hover:border-store-muted/40"}`}
-                >
-                  <input type="radio" name="payment" value={p} checked={payment === p} onChange={() => setPayment(p)} className="sr-only" />
-                  <span className="block font-medium">{p === "online" ? "Pay now" : `Pay on ${method === "delivery" ? "delivery" : "pickup"}`}</span>
-                  <span className="mt-1 block text-sm text-store-muted">
-                    {p === "online" ? "Mobile Money or card, securely through Paystack." : "Cash or Mobile Money to the shop."}
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : (
-          <input type="hidden" name="payment" value={payment} />
-        )}
+        <PaymentPicker payments={payments} payment={payment} onChange={setPayment} laterLabel={`Pay ${payLaterWhen(method)}`} />
       </div>
 
       <aside className="h-fit space-y-4 rounded-store bg-store-surface p-6 bold:border-2 bold:border-store-fg">
@@ -358,7 +326,67 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
   );
 }
 
-function CheckoutField({ label, name, error, hint, children }: { label: string; name: string; error?: string; hint?: string; children: React.ReactNode }) {
+export const fieldClass =
+  "block w-full rounded-store border border-store-muted/30 bg-store-bg px-3 py-2.5 text-store-fg outline-none focus:border-store-primary aria-invalid:border-red-500";
+
+/** For spam bots — invisible to people and screen readers. */
+export function Honeypot() {
+  return <input type="text" name="website" tabIndex={-1} autoComplete="off" aria-hidden className="absolute -left-[9999px] h-0 w-0 opacity-0" />;
+}
+
+/** Name, phone and email — shared by checkout and booking. */
+export function CustomerFields({ e, v }: { e: NonNullable<CheckoutState["fieldErrors"]>; v: Record<string, string> }) {
+  return (
+    <fieldset className="space-y-4">
+      <legend className="mb-2 text-lg font-semibold">Your details</legend>
+      <CheckoutField label="Full name" name="name" error={e.name?.[0]}>
+        <input id="name" name="name" autoComplete="name" defaultValue={v.name} className={fieldClass} aria-invalid={!!e.name || undefined} required />
+      </CheckoutField>
+      <CheckoutField label="Phone number" name="phone" error={e.phone?.[0]} hint="The shop will call or WhatsApp you on this number.">
+        <input id="phone" name="phone" type="tel" autoComplete="tel" placeholder="024 123 4567" defaultValue={v.phone} className={fieldClass} aria-invalid={!!e.phone || undefined} required />
+      </CheckoutField>
+      <CheckoutField label="Email (optional)" name="email" error={e.email?.[0]}>
+        <input id="email" name="email" type="email" autoComplete="email" defaultValue={v.email} className={fieldClass} aria-invalid={!!e.email || undefined} />
+      </CheckoutField>
+    </fieldset>
+  );
+}
+
+/** "Pay now" or pay in person; just a hidden input when the shop offers only one. */
+export function PaymentPicker({
+  payments,
+  payment,
+  onChange,
+  laterLabel,
+}: {
+  payments: PaymentChoice[];
+  payment: PaymentChoice;
+  onChange: (p: PaymentChoice) => void;
+  laterLabel: string;
+}) {
+  if (payments.length < 2) return <input type="hidden" name="payment" value={payment} />;
+  return (
+    <fieldset className="space-y-3">
+      <legend className="mb-2 text-lg font-semibold">How do you want to pay?</legend>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {payments.map((p) => (
+          <label
+            key={p}
+            className={`cursor-pointer rounded-store border-2 p-4 transition ${payment === p ? "border-store-primary" : "border-store-muted/20 hover:border-store-muted/40"}`}
+          >
+            <input type="radio" name="payment" value={p} checked={payment === p} onChange={() => onChange(p)} className="sr-only" />
+            <span className="block font-medium">{p === "online" ? "Pay now" : laterLabel}</span>
+            <span className="mt-1 block text-sm text-store-muted">
+              {p === "online" ? "Mobile Money or card, securely through Paystack." : "Cash or Mobile Money to the shop."}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+export function CheckoutField({ label, name, error, hint, children }: { label: string; name: string; error?: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1.5">
       <label htmlFor={name} className="block text-sm font-medium">
@@ -370,7 +398,7 @@ function CheckoutField({ label, name, error, hint, children }: { label: string; 
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+export function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between">
       <span className="text-store-muted">{label}</span>

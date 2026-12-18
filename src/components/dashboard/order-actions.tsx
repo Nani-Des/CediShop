@@ -22,6 +22,7 @@ export function OrderActions({
   const [state, formAction, pending] = useActionState(updateOrderStatus, {} as FormState);
   const [cancelling, setCancelling] = useState(false);
   const forward = allowed.filter((s) => s !== "cancelled");
+  const noun = method === "booking" ? "booking" : "order";
   const canCancel = allowed.includes("cancelled");
 
   if (allowed.length === 0) return state.ok ? <Alert tone="success">{state.message}</Alert> : null;
@@ -43,7 +44,7 @@ export function OrderActions({
           ))}
           {canCancel && (
             <button type="button" onClick={() => setCancelling(true)} className="text-sm font-medium text-red-600 hover:underline">
-              Cancel order…
+              Cancel {noun}…
             </button>
           )}
         </div>
@@ -58,7 +59,7 @@ export function OrderActions({
             {refundLabel
               ? `The customer paid online: cancelling refunds ${refundLabel} to them through Paystack. `
               : ""}
-            Items go back in stock and we text the customer.
+            {method === "booking" ? "The time becomes free again" : "Items go back in stock"} and we text the customer.
           </p>
           <label htmlFor="reason" className="block text-sm font-medium text-red-900">
             Reason (optional — included in the text)
@@ -67,7 +68,7 @@ export function OrderActions({
             id="reason"
             name="reason"
             maxLength={200}
-            placeholder="e.g. We've run out of meat pies today"
+            placeholder={method === "booking" ? "e.g. I'm travelling that day" : "e.g. We've run out of meat pies today"}
             className="block w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm outline-none focus:border-red-400"
           />
           <div className="flex gap-3">
@@ -76,10 +77,10 @@ export function OrderActions({
               disabled={pending}
               className="inline-flex h-10 items-center rounded-lg bg-red-600 px-4 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
             >
-              {pending ? "Cancelling…" : refundLabel ? `Cancel & refund ${refundLabel}` : "Cancel order"}
+              {pending ? "Cancelling…" : refundLabel ? `Cancel & refund ${refundLabel}` : `Cancel ${noun}`}
             </button>
             <button type="button" onClick={() => setCancelling(false)} className="text-sm text-slate-600 hover:underline">
-              Keep order
+              Keep {noun}
             </button>
           </div>
         </form>

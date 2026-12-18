@@ -14,8 +14,8 @@ Modules are built in order: each one depends only on those before it.
 | 5 | **Cart, checkout & orders** | Cart, guest checkout, delivery/pickup options, order creation with per-shop order numbers | ✅ Done |
 | 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | ✅ Done |
 | 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | ✅ Done |
-| 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | ⏳ Next |
-| 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | |
+| 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | ✅ Done |
+| 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | ⏳ Next |
 | 10 | **Super admin & plans** | `admin.cedishop.com`: approve/suspend shops, plans (Free/Pro), platform metrics | |
 | 11 | **Growth features** | Discount codes, delivery zones, WhatsApp order sharing, shop analytics | |
 | 12 | **Hardening & launch** | Postgres Row Level Security, tenant-isolation tests, rate limiting, Sentry, production deploy | |
@@ -64,6 +64,14 @@ Modules are built in order: each one depends only on those before it.
 - Merchant settings to turn individual alerts on/off, and SMS cost tracking per shop → Module 10 (plans)
 - Phone OTP login → see Module 2 above
 - A real run with Arkesel and Resend keys (built and tested against local stand-ins)
+
+## Deferred from Module 8
+
+- Moving a booking to another time (for now: cancel and book again)
+- Reminder SMS the day before → needs a scheduled job, Module 12 (with the expire-orders cron)
+- Customers cancelling their own booking → they contact the shop for now
+- Separate calendars per staff member, and deposits → if shops ask
+- Rate limiting booking requests, since each one holds a time → Module 12
 
 ## Key conventions
 

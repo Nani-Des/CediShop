@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { memberships, notifications, orderItems, orders, tenants, users } from "@/db/schema";
+import { bookings, memberships, notifications, orderItems, orders, tenants, users } from "@/db/schema";
 import { emailConfigured, sendEmail } from "@/lib/email";
 import {
   customerReceivedSms,
@@ -10,6 +10,7 @@ import {
   smsRecipient,
   type MessageOrder,
 } from "@/lib/messages";
+import { formatWhen, whereText } from "@/lib/booking";
 import type { OrderStatus } from "@/lib/order-status";
 import { appUrl, shopBaseUrl } from "@/lib/platform";
 import { sendSms, smsConfigured } from "@/lib/sms";
@@ -29,6 +30,7 @@ async function loadOrder(orderId: string) {
         name: tenants.name,
         slug: tenants.slug,
         customDomain: tenants.customDomain,
+        location: tenants.location,
         contactPhone: tenants.contactPhone,
         contactEmail: tenants.contactEmail,
         fulfillment: tenants.fulfillment,
@@ -39,10 +41,13 @@ async function loadOrder(orderId: string) {
     .where(eq(orders.id, orderId))
     .limit(1);
   if (!row) return null;
-  const items = await db
-    .select({ name: orderItems.name, quantity: orderItems.quantity, unitPriceMinor: orderItems.unitPriceMinor })
-    .from(orderItems)
-    .where(eq(orderItems.orderId, orderId));
+  const [items, [booking]] = await Promise.all([
+    db
+      .select({ name: orderItems.name, quantity: orderItems.quantity, unitPriceMinor: orderItems.unitPriceMinor })
+      .from(orderItems)
+      .where(eq(orderItems.orderId, orderId)),
+    db.select().from(bookings).where(eq(bookings.orderId, orderId)),
+  ]);
   const message: MessageOrder = {
     number: row.order.number,
     totalMinor: row.order.totalMinor,
@@ -53,6 +58,7 @@ async function loadOrder(orderId: string) {
     notes: row.order.notes,
     paid: row.order.paymentStatus === "paid",
     items,
+    booking: booking ? { when: formatWhen(booking.startsAt), where: whereText(booking.location, row.shop.location, row.order.deliveryAddress) } : null,
   };
   return { ...row, message };
 }
@@ -132,8 +138,8 @@ export async function notifyStatusChange(orderId: string, status: OrderStatus, r
   try {
     const data = await loadOrder(orderId);
     if (!data) return;
-    const { order, shop } = data;
-    const text = customerStatusSms(shop.name, order, status, { pickupInstructions: shop.fulfillment?.pickup?.instructions, reason });
+    const { order, shop, message } = data;
+    const text = customerStatusSms(shop.name, message, status, { pickupInstructions: shop.fulfillment?.pickup?.instructions, reason });
     if (!text) return;
     await sms({ tenantId: shop.id, orderId, template: `customer_${status}` }, order.customerPhone, text);
   } catch (err) {

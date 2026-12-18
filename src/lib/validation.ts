@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_CART_LINES, MAX_LINE_QUANTITY } from "./cart-limits";
+import { DAY_NAMES, dateKey, DURATIONS, type BookingSettings, type DayHours } from "./booking";
 import { parseCedis } from "./money";
 import { isValidSlug } from "./platform";
 import { FONT_NAMES, PALETTE_NAMES } from "./theme";
@@ -166,6 +167,9 @@ export const productSchema = z
     compareAtPrice: cedis("original price"),
     trackStock: checkbox,
     stock: z.string().trim(),
+    // Services only (not on the page for goods).
+    durationMinutes: z.coerce.number().optional(),
+    serviceLocation: z.enum(["shop", "customer", "online"], "Choose where it happens").optional(),
     categoryId: z
       .string()
       .trim()
@@ -188,7 +192,12 @@ export const productSchema = z
       return z.NEVER;
     }
     let stock: number | null = null;
-    if (v.trackStock) {
+    const service = v.type === "service";
+    if (service && !DURATIONS.includes(v.durationMinutes ?? 0)) {
+      ctx.addIssue({ code: "custom", path: ["durationMinutes"], message: "Choose how long it takes" });
+      return z.NEVER;
+    }
+    if (v.trackStock && !service) {
       if (!/^\d{1,6}$/.test(v.stock)) {
         ctx.addIssue({ code: "custom", path: ["stock"], message: "Enter how many you have, e.g. 10" });
         return z.NEVER;
@@ -205,6 +214,8 @@ export const productSchema = z
       priceMinor: v.price,
       compareAtPriceMinor: v.compareAtPrice,
       stock,
+      durationMinutes: service ? v.durationMinutes! : null,
+      serviceLocation: service ? (v.serviceLocation ?? "shop") : null,
     };
   });
 
@@ -290,23 +301,39 @@ export const cartItemsSchema = z
   .max(MAX_CART_LINES, `Orders are limited to ${MAX_CART_LINES} different items`)
   .refine((items) => new Set(items.map((i) => i.productId)).size === items.length, "Duplicate items in cart");
 
+/** What we ask every customer, for orders and bookings alike. */
+const customerFields = {
+  name: z.string().trim().min(2, "Enter your name").max(80),
+  phone: ghanaPhone,
+  email: sometimes(
+    z
+      .string()
+      .trim()
+      .toLowerCase()
+      .transform((v) => v || null)
+      .pipe(z.email("Enter a valid email, or leave it empty").nullable()),
+  ),
+  payment: z.enum(["online", "on_fulfillment"], "Choose how to pay").default("on_fulfillment"),
+  // Only on the page when someone has to travel to the customer.
+  address: sometimes(optionalText(300)),
+  notes: sometimes(optionalText(500)),
+  /** Honeypot: hidden from people, filled in by spam bots. */
+  website: z.string().max(0, "Spam check failed").optional(),
+};
+
+export const bookingSchema = z.object({
+  ...customerFields,
+  productId: z.uuid(),
+  slot: sometimes(z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Pick a day and time")),
+  /** What the customer saw, in pesewas — used to detect price changes. */
+  expectedPrice: z.coerce.number().int().nonnegative(),
+});
+export type BookingInput = z.infer<typeof bookingSchema>;
+
 export const checkoutSchema = z
   .object({
-    name: z.string().trim().min(2, "Enter your name").max(80),
-    phone: ghanaPhone,
-    email: sometimes(
-      z
-        .string()
-        .trim()
-        .toLowerCase()
-        .transform((v) => v || null)
-        .pipe(z.email("Enter a valid email, or leave it empty").nullable()),
-    ),
+    ...customerFields,
     method: z.enum(["pickup", "delivery"], "Choose pickup or delivery"),
-    payment: z.enum(["online", "on_fulfillment"], "Choose how to pay").default("on_fulfillment"),
-    // Only on the page when delivery is selected.
-    address: sometimes(optionalText(300)),
-    notes: sometimes(optionalText(500)),
     items: z.string().transform((raw, ctx) => {
       let parsed: unknown;
       try {
@@ -324,8 +351,6 @@ export const checkoutSchema = z
     }),
     /** What the shopper saw in their cart, in pesewas — used to detect price changes. */
     expectedSubtotal: z.coerce.number().int().nonnegative(),
-    /** Honeypot: hidden from people, filled in by spam bots. */
-    website: z.string().max(0, "Spam check failed").optional(),
   })
   .superRefine((v, ctx) => {
     if (v.method === "delivery" && (!v.address || v.address.length < 5)) {
@@ -384,4 +409,38 @@ export const payoutSchema = z
       return z.NEVER;
     }
     return { ...v, accountNumber: digits };
+  });
+
+const wholeNumber = (min: number, max: number, message: string) =>
+  z
+    .string()
+    .trim()
+    .regex(/^\d{1,3}$/, message)
+    .transform(Number)
+    .refine((n) => n >= min && n <= max, message);
+
+/** Settings → Bookings. Days come as day0/open0/close0 … day6/open6/close6 (Sunday first). */
+export const bookingSettingsSchema = z
+  .looseObject({
+    capacity: wholeNumber(1, 50, "Enter a number from 1 to 50"),
+    noticeHours: wholeNumber(0, 168, "Enter hours from 0 to 168"),
+    horizonDays: wholeNumber(1, 90, "Enter days from 1 to 90"),
+    /** Comma-separated dates. */
+    daysOff: z.string().max(4000).default(""),
+  })
+  .transform((v, ctx): BookingSettings => {
+    const isTime = (t: unknown): t is string => typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+    const hours = DAY_NAMES.map((name, i): DayHours => {
+      if (v[`day${i}`] !== "on") return null;
+      const open = v[`open${i}`];
+      const close = v[`close${i}`];
+      if (!isTime(open) || !isTime(close) || close <= open) {
+        ctx.addIssue({ code: "custom", path: ["hours"], message: `${name}: closing time must be after opening time` });
+        return null;
+      }
+      return { open, close };
+    });
+    const today = dateKey(new Date());
+    const daysOff = [...new Set(v.daysOff.split(",").filter((d) => z.iso.date().safeParse(d).success && d >= today))].sort();
+    return { hours, capacity: v.capacity, noticeHours: v.noticeHours, horizonDays: v.horizonDays, daysOff };
   });

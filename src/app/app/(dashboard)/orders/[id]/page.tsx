@@ -7,8 +7,9 @@ import { OrderActions } from "@/components/dashboard/order-actions";
 import { OrderStatusBadge, PaymentBadge } from "@/components/dashboard/order-status";
 import { getOrder, getOrderHistory } from "@/db/orders";
 import { requireShop } from "@/lib/auth/dal";
+import { durationLabel, formatWhen, SERVICE_LOCATIONS } from "@/lib/booking";
 import { formatDateTime, formatMoney } from "@/lib/money";
-import { allowedTransitions, statusLabel, type OrderStatus } from "@/lib/order-status";
+import { allowedTransitions, methodLabel, payLaterWhen, statusLabel, type OrderStatus } from "@/lib/order-status";
 import { estimatedPayout, paymentExpired } from "@/lib/payments";
 import { toWhatsAppNumber } from "@/lib/validation";
 
@@ -34,16 +35,17 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
   // Scoped by shop.id: another shop's order id simply isn't found.
   const [order, history] = await Promise.all([getOrder(shop.id, id), getOrderHistory(shop.id, id)]);
   if (!order) notFound();
-  const allowed = allowedTransitions(order.status, order.paymentStatus);
+  const allowed = allowedTransitions(order.status, order.paymentStatus, order.deliveryMethod);
 
-  const delivery = order.deliveryMethod === "delivery";
+  const { booking } = order;
+  const noun = booking ? "booking" : "order";
   const firstName = order.customerName.split(" ")[0];
-  const waText = `Hi ${firstName}, this is ${shop.name} about your order #${order.number}.`;
+  const waText = `Hi ${firstName}, this is ${shop.name} about your ${noun} #${order.number}${booking ? ` (${formatWhen(booking.startsAt)})` : ""}.`;
 
   return (
     <div className="mt-2 space-y-6">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-bold">Order #{order.number}</h1>
+        <h1 className="text-2xl font-bold">{booking ? "Booking" : "Order"} #{order.number}</h1>
         <PaymentBadge paymentStatus={order.paymentStatus} status={order.status} />
         <OrderStatusBadge status={order.status} method={order.deliveryMethod} />
         <span className="text-sm text-slate-500">{formatDateTime(order.createdAt)}</span>
@@ -57,9 +59,18 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
         refundLabel={order.paymentStatus === "paid" ? formatMoney(order.totalMinor) : null}
       />
 
+      {booking && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6">
+          <p className="text-lg font-semibold">📅 {formatWhen(booking.startsAt)}</p>
+          <p className="text-sm text-slate-500">
+            {durationLabel((booking.endsAt.getTime() - booking.startsAt.getTime()) / 60_000)} · {SERVICE_LOCATIONS[booking.location].title}
+          </p>
+        </section>
+      )}
+
       <div className="grid gap-6 md:grid-cols-[1fr_300px]">
         <section className="rounded-2xl border border-slate-200 bg-white p-6">
-          <h2 className="mb-4 font-semibold">Items</h2>
+          <h2 className="mb-4 font-semibold">{booking ? "Service" : "Items"}</h2>
           <ul className="divide-y divide-slate-100">
             {order.items.map((i) => (
               <li key={i.id} className="flex justify-between gap-3 py-2">
@@ -76,10 +87,12 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
               <dt className="text-slate-500">Subtotal</dt>
               <dd className="tabular-nums">{formatMoney(order.subtotalMinor)}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt className="text-slate-500">{delivery ? "Delivery" : "Pickup"}</dt>
-              <dd className="tabular-nums">{order.deliveryFeeMinor ? formatMoney(order.deliveryFeeMinor) : "Free"}</dd>
-            </div>
+            {!booking && (
+              <div className="flex justify-between">
+                <dt className="text-slate-500">{methodLabel(order.deliveryMethod)}</dt>
+                <dd className="tabular-nums">{order.deliveryFeeMinor ? formatMoney(order.deliveryFeeMinor) : "Free"}</dd>
+              </div>
+            )}
             <div className="flex justify-between pt-2 text-base font-semibold">
               <dt>Total</dt>
               <dd className="tabular-nums">{formatMoney(order.totalMinor)}</dd>
@@ -103,14 +116,14 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
           ) : order.paymentStatus === "awaiting" ? (
             <p className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
               {order.status === "cancelled" || paymentExpired(order.createdAt)
-                ? "⌛ The customer didn't finish paying, so this order was cancelled and its stock released."
-                : "💳 Waiting for the customer to finish paying online. Don't prepare it yet — it moves to New once paid."}
+                ? `⌛ The customer didn't finish paying, so this ${noun} was cancelled and its ${booking ? "time is free again" : "stock released"}.`
+                : `💳 Waiting for the customer to finish paying online. ${booking ? "Nothing to do yet" : "Don't prepare it yet"} — it moves to New once paid.`}
             </p>
           ) : (
             <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
               {order.status === "completed"
-                ? `💵 Customer paid you on ${delivery ? "delivery" : "pickup"}.`
-                : `💵 Customer pays you on ${delivery ? "delivery" : "pickup"} (cash or Mobile Money).`}
+                ? `💵 Customer paid you ${payLaterWhen(order.deliveryMethod)}.`
+                : `💵 Customer pays you ${payLaterWhen(order.deliveryMethod)} (cash or Mobile Money).`}
             </p>
           )}
         </section>
@@ -135,8 +148,14 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
             </a>
           </section>
           <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-6 text-sm">
-            <h2 className="font-semibold">{delivery ? "Delivery" : "Pickup"}</h2>
-            {delivery ? <p className="whitespace-pre-line">{order.deliveryAddress}</p> : <p className="text-slate-500">Customer will collect.</p>}
+            <h2 className="font-semibold">{booking ? "Where" : methodLabel(order.deliveryMethod)}</h2>
+            {order.deliveryAddress ? (
+              <p className="whitespace-pre-line">{order.deliveryAddress}</p>
+            ) : (
+              <p className="text-slate-500">
+                {!booking ? "Customer will collect." : booking.location === "online" ? "Online — send the customer the link." : "Customer comes to you."}
+              </p>
+            )}
             {order.notes && (
               <>
                 <h3 className="pt-2 font-semibold">Note from customer</h3>
@@ -151,11 +170,11 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
   );
 }
 
-const EVENT_TEXT: Record<string, string> = { placed: "Order placed", paid: "Paid online" };
+const EVENT_TEXT: Record<string, string> = { paid: "Paid online" };
 const TEMPLATE_TEXT: Record<string, string> = {
   merchant_new_order: "New-order alert to you",
   customer_received: "Order confirmation to customer",
-  customer_processing: "“Being prepared” to customer",
+  customer_processing: "“Confirmed” to customer",
   customer_ready: "“Ready” to customer",
   customer_cancelled: "Cancellation to customer",
   customer_refunded: "Cancellation & refund to customer",
@@ -166,7 +185,7 @@ function History({ history, method }: { history: Awaited<ReturnType<typeof getOr
     ...history.events.map((e) => ({
       id: e.id,
       at: e.createdAt,
-      text: e.type === "status" && e.status ? statusLabel(e.status as OrderStatus, method) : (EVENT_TEXT[e.type] ?? e.type),
+      text: e.type === "status" && e.status ? statusLabel(e.status as OrderStatus, method) : (e.type === "placed" ? (method === "booking" ? "Booking requested" : "Order placed") : (EVENT_TEXT[e.type] ?? e.type)),
       detail: [e.actor ?? e.actorEmail, e.note].filter(Boolean).join(" · "),
       tone: "event" as const,
     })),

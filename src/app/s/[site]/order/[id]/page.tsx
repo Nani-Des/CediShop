@@ -10,8 +10,9 @@ import { getOrder } from "@/db/orders";
 import { notifyNewOrder } from "@/db/notify";
 import { confirmPayment } from "@/db/payments";
 import { getShop } from "@/db/queries/storefront";
+import { durationLabel, formatWhen, whereText } from "@/lib/booking";
 import { formatDateTime, formatMoney } from "@/lib/money";
-import { progressSteps } from "@/lib/order-status";
+import { methodLabel, payLaterWhen, progressSteps } from "@/lib/order-status";
 import { orderIdFromReference, PAYMENT_WINDOW_MINUTES, paymentExpired } from "@/lib/payments";
 import { PaystackError } from "@/lib/paystack";
 
@@ -48,8 +49,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
       if (result.status === "paid") {
         order = (await getOrder(shop.id, id)) ?? order;
         if (result.newlyPaid) after(() => notifyNewOrder(result.orderId));
-      }
-      else if (result.status === "pending" || result.status === "failed") paymentNote = result.status;
+      } else if (result.status === "pending" || result.status === "failed") paymentNote = result.status;
     } catch (err) {
       if (!(err instanceof PaystackError)) throw err;
       paymentNote = "unreachable";
@@ -57,6 +57,9 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
   }
 
   const delivery = order.deliveryMethod === "delivery";
+  const { booking } = order;
+  const noun = booking ? "booking" : "order";
+  const firstName = order.customerName.split(" ")[0];
   const paid = order.paymentStatus === "paid";
   const awaiting = order.paymentStatus === "awaiting";
   const expired = awaiting && (order.status === "cancelled" || paymentExpired(order.createdAt));
@@ -64,7 +67,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
   const cancelled = !awaiting && (order.status === "cancelled" || order.status === "refunded");
   const refunded = order.status === "refunded";
   const ended = expired || cancelled;
-  const n = `Order #${order.number}`;
+  const n = `${booking ? "Booking" : "Order"} #${order.number}`;
   const heading = expired
     ? `${n} expired`
     : cancelled
@@ -73,14 +76,16 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
         ? `${n}: payment needed`
         : order.status === "completed"
           ? `${n} completed`
+          : booking
+            ? `${n} ${order.status === "processing" ? "confirmed" : "requested"}`
           : paid
             ? `${n} paid`
             : `${n} received`;
   const lastNote = cancelled ? order.cancelReason : null;
   const summary = [
-    `Hi ${shop.name}! I just placed order #${order.number}:`,
+    `Hi ${shop.name}! I just ${booking ? "made booking" : "placed order"} #${order.number}:`,
     ...order.items.map((i) => `• ${i.quantity} × ${i.name}`),
-    `Total: ${formatMoney(order.totalMinor)} (${delivery ? "delivery" : "pickup"})${paid ? " — paid online" : ""}`,
+    `Total: ${formatMoney(order.totalMinor)} (${booking ? formatWhen(booking.startsAt) : delivery ? "delivery" : "pickup"})${paid ? " — paid online" : ""}`,
   ].join("\n");
 
   return (
@@ -95,17 +100,33 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
         </h1>
         <p className="mt-2 text-store-muted">
           {expired
-            ? "This order was cancelled because payment wasn't completed in time. You haven't been charged."
+            ? `This ${noun} was cancelled because payment wasn't completed in time. You haven't been charged.`
             : cancelled
-              ? `${shop.name} cancelled this order${lastNote ? `: “${lastNote}”` : "."}${refunded ? ` Your ${formatMoney(order.totalMinor)} refund is on its way and can take a few working days to reach you.` : ""}`
+              ? `${shop.name} cancelled this ${noun}${lastNote ? `: “${lastNote}”` : "."}${refunded ? ` Your ${formatMoney(order.totalMinor)} refund is on its way and can take a few working days to reach you.` : ""}`
               : awaiting
-              ? `Your order is saved, but it isn't paid yet. We'll hold your items for ${PAYMENT_WINDOW_MINUTES} minutes.`
-              : `Thanks, ${order.customerName.split(" ")[0]}! ${shop.name} will contact you on ${order.customerPhone}${paid ? " about your order." : " to confirm."}`}
+              ? `Your ${noun} is saved, but it isn't paid yet. We'll hold your ${booking ? "time" : "items"} for ${PAYMENT_WINDOW_MINUTES} minutes.`
+              : booking
+                ? order.status === "pending"
+                  ? `Thanks, ${firstName}! We're holding this time for you. ${shop.name} will confirm on ${order.customerPhone}.`
+                  : order.status === "completed"
+                    ? `Thanks for choosing ${shop.name}, ${firstName}!`
+                    : `You're all set, ${firstName}. See you then!`
+              : `Thanks, ${firstName}! ${shop.name} will contact you on ${order.customerPhone}${paid ? " about your order." : " to confirm."}`}
         </p>
       </div>
 
+      {booking && (
+        <section className={`rounded-store border-2 border-store-primary p-5 text-center ${ended ? "opacity-60" : ""}`}>
+          <p className="text-xl font-semibold">{formatWhen(booking.startsAt)}</p>
+          <p className="mt-1 text-sm text-store-muted">
+            {durationLabel((booking.endsAt.getTime() - booking.startsAt.getTime()) / 60_000)} ·{" "}
+            {whereText(booking.location, shop.location, order.deliveryAddress)}
+          </p>
+        </section>
+      )}
+
       {!awaiting && !cancelled && (
-        <ol className="grid grid-cols-4 gap-2 text-center text-xs" aria-label="Order progress">
+        <ol className="grid auto-cols-fr grid-flow-col gap-2 text-center text-xs" aria-label={`${methodLabel(order.deliveryMethod)} progress`}>
           {progressSteps(order.status, order.deliveryMethod).map((step) => (
             <li key={step.status} aria-current={step.current ? "step" : undefined} className="space-y-2">
               <span className={`block h-1.5 rounded-full ${step.done ? "bg-store-primary" : "bg-store-muted/20"}`} />
@@ -141,7 +162,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
         </ul>
         <div className="space-y-1 border-t border-store-muted/20 pt-3 text-sm">
           <Row label="Subtotal" value={formatMoney(order.subtotalMinor)} />
-          <Row label={delivery ? "Delivery" : "Pickup"} value={order.deliveryFeeMinor ? formatMoney(order.deliveryFeeMinor) : "Free"} />
+          {!booking && <Row label={delivery ? "Delivery" : "Pickup"} value={order.deliveryFeeMinor ? formatMoney(order.deliveryFeeMinor) : "Free"} />}
         </div>
         <div className="flex justify-between border-t border-store-muted/20 pt-3 text-lg font-semibold">
           <span>{paid ? "Paid" : "Total"}</span>
@@ -151,17 +172,19 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
 
       {!ended && (
         <section className="space-y-2 text-sm">
-          <p>
-            <strong>{delivery ? "Delivery to:" : "Pickup:"}</strong>{" "}
-            {delivery ? order.deliveryAddress : (shop.fulfillment.pickup.instructions ?? shop.location ?? "The shop will tell you where.")}
-          </p>
+          {!booking && (
+            <p>
+              <strong>{delivery ? "Delivery to:" : "Pickup:"}</strong>{" "}
+              {delivery ? order.deliveryAddress : (shop.fulfillment.pickup.instructions ?? shop.location ?? "The shop will tell you where.")}
+            </p>
+          )}
           <p>
             <strong>Payment:</strong>{" "}
             {paid
               ? `paid online${order.paidAt ? ` on ${formatDateTime(order.paidAt)}` : ""} ✓`
               : awaiting
                 ? "not paid yet."
-                : `pay ${shop.name} when you ${delivery ? "receive your order" : "pick it up"} — cash or Mobile Money.`}
+                : `pay ${shop.name} ${booking ? payLaterWhen("booking") : delivery ? "when you receive your order" : "when you pick it up"} — cash or Mobile Money.`}
           </p>
           {order.notes && (
             <p>
@@ -174,7 +197,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
       <div className="flex flex-col items-center gap-3">
         {shop.whatsapp && !awaiting && (
           <a href={`https://wa.me/${shop.whatsapp}?text=${encodeURIComponent(summary)}`} target="_blank" rel="noopener noreferrer" className={storeButton}>
-            Send order to {shop.name} on WhatsApp
+            Send {noun} to {shop.name} on WhatsApp
           </a>
         )}
         <Link href="/" className="text-sm text-store-muted underline">

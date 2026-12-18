@@ -6,11 +6,14 @@
  *
  * "Ready" means ready for pickup, or out for delivery. Online orders waiting
  * for payment can't be moved: there's nothing to prepare until they're paid.
+ *
+ * Bookings (method "booking") use the same statuses with fewer steps:
+ *   New → Confirmed (processing) → Completed
  */
 
 export type OrderStatus = "pending" | "paid" | "processing" | "ready" | "completed" | "cancelled" | "refunded";
 export type PaymentStatus = "on_fulfillment" | "awaiting" | "paid";
-export type Method = string | null | undefined; // "pickup" | "delivery"
+export type Method = string | null | undefined; // "pickup" | "delivery" | "booking"
 
 export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
   pending: "New",
@@ -33,13 +36,14 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
 };
 
 /** Where a merchant can move an order from here. */
-export function allowedTransitions(status: OrderStatus, paymentStatus: PaymentStatus): OrderStatus[] {
+export function allowedTransitions(status: OrderStatus, paymentStatus: PaymentStatus, method?: Method): OrderStatus[] {
   if (paymentStatus === "awaiting") return [];
+  if (method === "booking" && status === "processing") return ["completed", "cancelled"];
   return NEXT[status] ?? [];
 }
 
-export function canTransition(from: OrderStatus, to: OrderStatus, paymentStatus: PaymentStatus) {
-  return allowedTransitions(from, paymentStatus).includes(to);
+export function canTransition(from: OrderStatus, to: OrderStatus, paymentStatus: PaymentStatus, method?: Method) {
+  return allowedTransitions(from, paymentStatus, method).includes(to);
 }
 
 /** Cancelling an order paid online refunds it, so it ends up "refunded". */
@@ -49,13 +53,29 @@ export function cancelledStatus(paymentStatus: PaymentStatus): OrderStatus {
 
 /** Status in words, for this order's delivery method. */
 export function statusLabel(status: OrderStatus, method: Method) {
+  if (method === "booking" && status === "processing") return "Confirmed";
   if (status === "ready") return method === "delivery" ? "Out for delivery" : "Ready for pickup";
   return ORDER_STATUS_LABELS[status];
+}
+
+/** "Delivery", "Pickup" or "Booking". */
+export function methodLabel(method: Method) {
+  return method === "delivery" ? "Delivery" : method === "booking" ? "Booking" : "Pickup";
+}
+
+/** When a pay-later customer pays: "on delivery", "on pickup", "at the appointment". */
+export function payLaterWhen(method: Method) {
+  return method === "delivery" ? "on delivery" : method === "booking" ? "at the appointment" : "on pickup";
 }
 
 /** Button text for moving an order to `to`. */
 export function actionLabel(to: OrderStatus, method: Method) {
   const delivery = method === "delivery";
+  if (method === "booking") {
+    if (to === "processing") return "Accept booking";
+    if (to === "completed") return "Mark as done";
+    if (to === "cancelled") return "Cancel booking";
+  }
   switch (to) {
     case "processing":
       return "Accept & start preparing";
@@ -72,7 +92,11 @@ export function actionLabel(to: OrderStatus, method: Method) {
 
 /** The customer's progress tracker on the receipt page. */
 export function progressSteps(status: OrderStatus, method: Method) {
-  const steps: { status: OrderStatus; label: string }[] = [
+  const steps: { status: OrderStatus; label: string }[] = method === "booking" ? [
+    { status: "pending", label: "Requested" },
+    { status: "processing", label: "Confirmed" },
+    { status: "completed", label: "Done" },
+  ] : [
     { status: "pending", label: "Received" },
     { status: "processing", label: "Preparing" },
     { status: "ready", label: method === "delivery" ? "On its way" : "Ready for pickup" },

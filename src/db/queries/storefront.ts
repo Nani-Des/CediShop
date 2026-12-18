@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, ilike, ne, or, sql } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { db } from "@/db";
 import { escapeLike } from "@/db/like";
+import { DEFAULT_BOOKING } from "@/lib/booking";
 import { DEFAULT_FULFILLMENT } from "@/lib/fulfillment";
 import { DEFAULT_PAYMENT_OPTIONS } from "@/lib/payments";
 import { categories, products, tenants, tenantThemes } from "@/db/schema";
@@ -48,6 +49,7 @@ export async function getShop(site: string) {
     customDomain: tenant.customDomain,
     fulfillment: tenant.fulfillment ?? DEFAULT_FULFILLMENT,
     payments: tenant.payments ?? DEFAULT_PAYMENT_OPTIONS,
+    booking: tenant.booking ?? DEFAULT_BOOKING,
     /** Only whether a payout account exists — account details never reach storefront code. */
     hasPayout: Boolean(tenant.paystackSubaccountCode),
     updatedAt: tenant.updatedAt,

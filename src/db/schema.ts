@@ -14,6 +14,7 @@ import {
 import { authUsers } from "drizzle-orm/supabase";
 import { DEFAULT_FULFILLMENT, type Fulfillment } from "@/lib/fulfillment";
 import { DEFAULT_PAYMENT_OPTIONS, type PaymentOptions, type PayoutAccount } from "@/lib/payments";
+import { DEFAULT_BOOKING, type BookingSettings, type ServiceLocation } from "@/lib/booking";
 import type { ThemeColors, ThemeSection } from "@/lib/theme";
 
 /*
@@ -82,6 +83,8 @@ export const tenants = pgTable("tenants", {
   payments: jsonb("payments").$type<PaymentOptions>().notNull().default(DEFAULT_PAYMENT_OPTIONS),
   /** How customers can receive orders. Edited in Settings → Delivery & pickup. */
   fulfillment: jsonb("fulfillment").$type<Fulfillment>().notNull().default(DEFAULT_FULFILLMENT),
+  /** Opening hours and limits for booking services. Edited in Settings → Bookings. */
+  booking: jsonb("booking").$type<BookingSettings>().notNull().default(DEFAULT_BOOKING),
   /** Next per-shop order number (#1001, #1002…). Incremented atomically at checkout. */
   nextOrderNumber: integer("next_order_number").notNull().default(1001),
   ...timestamps,
@@ -169,6 +172,9 @@ export const products = pgTable(
     compareAtPriceMinor: integer("compare_at_price_minor"),
     /** null = stock not tracked (e.g. services, made-to-order). */
     stock: integer("stock"),
+    /** Services only: how long an appointment takes, and where it happens. */
+    durationMinutes: integer("duration_minutes"),
+    serviceLocation: text("service_location").$type<ServiceLocation>(),
     images: jsonb("images").$type<string[]>().notNull().default([]),
     isActive: boolean("is_active").notNull().default(true),
     isFeatured: boolean("is_featured").notNull().default(false),
@@ -244,6 +250,30 @@ export const orderItems = pgTable(
     quantity: integer("quantity").notNull(),
   },
   (t) => [index().on(t.orderId)],
+).enableRLS();
+
+/**
+ * The reserved time of a booking. A booking is an order for one service
+ * (orders.delivery_method = "booking"), so payment, refunds, alerts and
+ * history work the same way; its status is the order's status.
+ */
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    orderId: uuid("order_id")
+      .notNull()
+      .unique()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    location: text("location").$type<ServiceLocation>().notNull(),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [index().on(t.tenantId, t.startsAt)],
 ).enableRLS();
 
 /** What happened to an order, and who did it — shown as the order's history. */

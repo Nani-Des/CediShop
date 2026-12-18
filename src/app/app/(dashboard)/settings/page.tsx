@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { BookingSettingsForm } from "@/components/dashboard/booking-settings-form";
 import { FulfillmentForm } from "@/components/dashboard/fulfillment-form";
 import { LogoForm } from "@/components/dashboard/logo-form";
 import { PaymentsCard } from "@/components/dashboard/payments-card";
 import { ShopForm } from "@/components/dashboard/shop-form";
 import { requireShop } from "@/lib/auth/dal";
+import { dateKey, DEFAULT_BOOKING } from "@/lib/booking";
 import { DEFAULT_FULFILLMENT } from "@/lib/fulfillment";
 import { DEFAULT_COLORS, type PaletteName, type ThemeFont } from "@/lib/theme";
 
@@ -35,6 +37,9 @@ async function Settings() {
       </div>
       <div className="mb-8">
         <PaymentsCard shop={shop} />
+      </div>
+      <div className="mb-8">
+        <BookingSettingsForm key={`b-${shop.id}`} initial={shop.booking ?? DEFAULT_BOOKING} today={dateKey(new Date())} />
       </div>
       {/* key: remount the form when switching between shops */}
       <ShopForm

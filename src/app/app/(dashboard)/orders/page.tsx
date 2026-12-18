@@ -5,6 +5,7 @@ import { OrderStatusBadge, PaymentBadge } from "@/components/dashboard/order-sta
 import { countOrders, isOrderFilter, listOrders, ORDER_STATUS_LABELS, type OrderFilter } from "@/db/queries/orders";
 import { requireShop } from "@/lib/auth/dal";
 import { formatDateTime, formatMoney } from "@/lib/money";
+import { methodLabel } from "@/lib/order-status";
 import { storeUrl } from "@/lib/platform";
 
 export const metadata: Metadata = { title: "Orders" };
@@ -17,7 +18,7 @@ export default function OrdersPage({ searchParams }: PageProps<"/app/orders">) {
     <div className="mx-auto max-w-5xl space-y-6 p-6 md:p-10">
       <div>
         <h1 className="text-2xl font-bold">Orders</h1>
-        <p className="text-slate-500">Orders customers placed on your shop.</p>
+        <p className="text-slate-500">Orders and bookings customers made on your shop.</p>
       </div>
       <Suspense fallback={<div className="h-64 animate-pulse rounded-2xl bg-slate-100" />}>
         <OrderList searchParams={searchParams} />
@@ -85,7 +86,7 @@ async function OrderList({ searchParams }: Pick<PageProps<"/app/orders">, "searc
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{o.customerName}</span>
                   <span className="block text-sm text-slate-500">
-                    {o.itemCount} item{o.itemCount === 1 ? "" : "s"} · {o.deliveryMethod === "delivery" ? "Delivery" : "Pickup"} ·{" "}
+                    {o.itemCount} item{o.itemCount === 1 ? "" : "s"} · {methodLabel(o.deliveryMethod)} ·{" "}
                     {formatDateTime(o.createdAt)}
                   </span>
                 </span>

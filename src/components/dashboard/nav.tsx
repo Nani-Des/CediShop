@@ -9,6 +9,7 @@ const LINKS: { href: string; label: string; icon: string; soon?: string }[] = [
   { href: "/products", label: "Products", icon: "📦" },
   { href: "/design", label: "Design", icon: "🎨" },
   { href: "/orders", label: "Orders", icon: "🧾" },
+  { href: "/bookings", label: "Bookings", icon: "📅" },
   { href: "/settings", label: "Settings", icon: "⚙️" },
 ];
 

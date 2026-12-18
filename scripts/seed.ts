@@ -16,6 +16,8 @@ type SeedShop = {
     compareAt?: number;
     type?: "good" | "service";
     stock?: number | null;
+    durationMinutes?: number;
+    serviceLocation?: "shop" | "customer" | "online";
     featured?: boolean;
     description: string;
   }[];
@@ -107,7 +109,7 @@ const SHOPS: SeedShop[] = [
       { name: "Ankara Midi Dress", category: "Dresses", price: 280, compareAt: 320, stock: 8, description: "Bold wax print, side pockets, fully lined." },
       { name: "Men's Smock Shirt", category: "Shirts", price: 350, featured: true, stock: 6, description: "Northern fugu smock, made to your measurements." },
       { name: "Dashiki Shirt", category: "Shirts", price: 150, stock: 15, description: "Breathable cotton with embroidered neckline." },
-      { name: "Graduation Styling Session", category: "Styling Services", price: 200, type: "service", featured: true, stock: null, description: "1.5-hour session: outfit selection, accessories and photo-ready finish." },
+      { name: "Graduation Styling Session", category: "Styling Services", price: 200, type: "service", durationMinutes: 90, serviceLocation: "shop", featured: true, stock: null, description: "1.5-hour session: outfit selection, accessories and photo-ready finish." },
     ],
   },
 ];
@@ -154,6 +156,8 @@ async function main() {
         priceMinor: Math.round(p.price * 100),
         compareAtPriceMinor: p.compareAt ? Math.round(p.compareAt * 100) : null,
         stock: p.stock ?? null,
+        durationMinutes: p.durationMinutes ?? null,
+        serviceLocation: p.serviceLocation ?? null,
         isFeatured: p.featured ?? false,
       })),
     );

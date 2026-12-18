@@ -1,17 +1,18 @@
 "use server";
 
-import { updateTag } from "next/cache";
+import { refresh, updateTag } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { notifyNewOrder } from "@/db/notify";
+import { placeBooking } from "@/db/bookings";
 import { CheckoutError, getCartProducts, placeOrder } from "@/db/orders";
 import { startPayment } from "@/db/payments";
 import { getShop, tenantTag } from "@/db/queries/storefront";
 import { PaystackError } from "@/lib/paystack";
 import { resolveHost } from "@/lib/platform";
-import { checkoutSchema, formValues, MAX_CART_LINES, type FormState } from "@/lib/validation";
+import { bookingSchema, checkoutSchema, formValues, MAX_CART_LINES, type FormState } from "@/lib/validation";
 
 /*
  * Shopper-facing Server Actions. There is no login on storefronts, so the
@@ -66,21 +67,52 @@ export async function checkout(_prev: CheckoutState, formData: FormData): Promis
   // Stock just changed: refresh the shop's cached pages ("Only 3 left", "Sold out").
   updateTag(tenantTag(shop.id));
 
+  // ?placed=1 tells the receipt page to empty the cart (only on this first visit).
+  return finishOrder(shop.id, order, "placed=1");
+}
+
+/** An order or booking was just saved: send the customer to Paystack, or straight to the receipt. */
+async function finishOrder(shopId: string, order: { id: string; paymentStatus: string }, query = ""): Promise<never> {
   if (order.paymentStatus === "awaiting") {
     // Off to Paystack; it sends the shopper back to the receipt page afterwards.
     // If Paystack can't be reached, the receipt page offers "Pay now" to retry.
-    const payUrl = await startPayment(shop.id, order.id).catch((err) => {
+    const payUrl = await startPayment(shopId, order.id).catch((err) => {
       if (err instanceof PaystackError) return null;
       throw err;
     });
-    if (payUrl) redirect(payUrl);
-    redirect(`/order/${order.id}?placed=1&payment=error`);
+    redirect(payUrl ?? `/order/${order.id}?payment=error${query && `&${query}`}`);
   }
-  // Pay on pickup/delivery: the order is live now. (Online orders alert once paid.)
-  const orderId = order.id;
-  after(() => notifyNewOrder(orderId));
-  // ?placed=1 tells the receipt page to empty the cart (only on this first visit).
-  redirect(`/order/${order.id}?placed=1`);
+  // Paying in person: the order is live now. (Online orders alert once paid.)
+  after(() => notifyNewOrder(order.id));
+  redirect(`/order/${order.id}${query && `?${query}`}`);
+}
+
+/** Service page → "Book a time". */
+export async function book(_prev: FormState, formData: FormData): Promise<FormState> {
+  const values = formValues(formData, ["website"]);
+  const shop = await currentShop();
+  if (!shop) return { error: "This shop isn't available.", values };
+
+  const parsed = bookingSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) {
+    const fieldErrors = z.flattenError(parsed.error).fieldErrors as Record<string, string[]>;
+    // Errors on fields the form doesn't show must still be visible.
+    if (fieldErrors.website || fieldErrors.productId || fieldErrors.expectedPrice || fieldErrors.payment) {
+      return { error: "Something went wrong with your booking. Please refresh and try again.", values };
+    }
+    return { fieldErrors, values };
+  }
+
+  let order: Awaited<ReturnType<typeof placeBooking>>;
+  try {
+    order = await placeBooking(shop.id, parsed.data);
+  } catch (err) {
+    if (!(err instanceof CheckoutError)) throw err;
+    // Re-render with the times (and price) available right now.
+    refresh();
+    return err.field ? { fieldErrors: { [err.field]: [err.message] }, values } : { error: err.message, values };
+  }
+  return finishOrder(shop.id, order);
 }
 
 /** Receipt page → "Pay now": a new Paystack attempt for an unpaid online order. */

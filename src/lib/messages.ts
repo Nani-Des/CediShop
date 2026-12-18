@@ -1,4 +1,4 @@
-import type { OrderStatus } from "./order-status";
+import { payLaterWhen, type OrderStatus } from "./order-status";
 
 /*
  * SMS and email wording (pure functions, unit-tested).
@@ -18,6 +18,8 @@ export type MessageOrder = {
   notes?: string | null;
   paid: boolean;
   items: { name: string; quantity: number; unitPriceMinor: number }[];
+  /** Bookings only: "Sat 19 Dec, 10:00" and where it happens. */
+  booking?: { when: string; where: string } | null;
 };
 
 export function smsMoney(minor: number) {
@@ -55,41 +57,53 @@ function itemsLine(items: MessageOrder["items"], max = 70) {
 }
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0];
-const how = (o: MessageOrder) => (o.deliveryMethod === "delivery" ? "delivery" : "pickup");
+const payLater = (o: MessageOrder) => payLaterWhen(o.deliveryMethod);
 
 // ─── To the merchant ────────────────────────────────────────────────────────
 
 export function merchantNewOrderSms(o: MessageOrder) {
+  if (o.booking) {
+    return toGsm(
+      `New booking #${o.number}: ${clip(o.items[0]?.name ?? "Service", 50)}, ${o.booking.when}. ${smsMoney(o.totalMinor)} ${o.paid ? "PAID online" : "pay " + payLater(o)}. ` +
+        `${o.customerName}, ${o.customerPhone}. Open CediShop to accept it.`,
+    );
+  }
   return toGsm(
-    `New order #${o.number}: ${itemsLine(o.items)}. ${smsMoney(o.totalMinor)} ${o.paid ? "PAID online" : "pay on " + how(o)}. ` +
+    `New order #${o.number}: ${itemsLine(o.items)}. ${smsMoney(o.totalMinor)} ${o.paid ? "PAID online" : "pay " + payLater(o)}. ` +
       `${o.customerName}, ${o.customerPhone}. Open CediShop to accept it.`,
   );
 }
 
 export function merchantNewOrderEmail(shopName: string, o: MessageOrder, orderUrl: string) {
-  const subject = `New order #${o.number} — ${smsMoney(o.totalMinor)}${o.paid ? " (paid)" : ""}`;
+  const noun = o.booking ? "booking" : "order";
+  const place = o.booking
+    ? `When: ${o.booking.when}. Where: ${o.booking.where}`
+    : o.deliveryMethod === "delivery"
+      ? `Deliver to: ${o.deliveryAddress ?? ""}`
+      : "Pickup";
+  const subject = `New ${noun} #${o.number} — ${smsMoney(o.totalMinor)}${o.paid ? " (paid)" : ""}`;
   const rows = o.items.map((i) => `${i.quantity} × ${i.name} — ${smsMoney(i.unitPriceMinor * i.quantity)}`);
   const lines = [
-    `You have a new order on ${shopName}.`,
+    `You have a new ${noun} on ${shopName}.`,
     "",
     ...rows,
-    `Total: ${smsMoney(o.totalMinor)} — ${o.paid ? "paid online" : `customer pays on ${how(o)}`}`,
+    `Total: ${smsMoney(o.totalMinor)} — ${o.paid ? "paid online" : `customer pays ${payLater(o)}`}`,
     "",
     `Customer: ${o.customerName}, ${o.customerPhone}`,
-    o.deliveryMethod === "delivery" ? `Deliver to: ${o.deliveryAddress ?? ""}` : "Pickup",
+    place,
     ...(o.notes ? [`Note: ${o.notes}`] : []),
     "",
-    `Open the order: ${orderUrl}`,
+    `Open the ${noun}: ${orderUrl}`,
   ];
   const e = escapeHtml;
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#0f172a">
-<p>You have a new order on <strong>${e(shopName)}</strong>.</p>
-<h2 style="font-size:18px;margin:16px 0 8px">Order #${o.number}</h2>
+<p>You have a new ${noun} on <strong>${e(shopName)}</strong>.</p>
+<h2 style="font-size:18px;margin:16px 0 8px">${o.booking ? "Booking" : "Order"} #${o.number}</h2>
 <ul style="padding-left:18px;margin:0">${rows.map((r) => `<li>${e(r)}</li>`).join("")}</ul>
-<p><strong>Total: ${e(smsMoney(o.totalMinor))}</strong> — ${o.paid ? "paid online ✅" : `customer pays on ${how(o)}`}</p>
+<p><strong>Total: ${e(smsMoney(o.totalMinor))}</strong> — ${o.paid ? "paid online ✅" : `customer pays ${payLater(o)}`}</p>
 <p>Customer: ${e(o.customerName)}, <a href="tel:${e(o.customerPhone)}">${e(o.customerPhone)}</a><br>
-${o.deliveryMethod === "delivery" ? `Deliver to: ${e(o.deliveryAddress ?? "")}` : "Pickup"}${o.notes ? `<br>Note: ${e(o.notes)}` : ""}</p>
-<p><a href="${e(orderUrl)}" style="display:inline-block;background:#059669;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open the order</a></p>
+${e(place)}${o.notes ? `<br>Note: ${e(o.notes)}` : ""}</p>
+<p><a href="${e(orderUrl)}" style="display:inline-block;background:#059669;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open the ${noun}</a></p>
 </div>`;
   return { subject, text: lines.join("\n"), html };
 }
@@ -97,6 +111,12 @@ ${o.deliveryMethod === "delivery" ? `Deliver to: ${e(o.deliveryAddress ?? "")}` 
 // ─── To the customer ────────────────────────────────────────────────────────
 
 export function customerReceivedSms(shopName: string, o: MessageOrder, receiptUrl: string) {
+  if (o.booking) {
+    return toGsm(
+      `${shopName}: thanks ${firstName(o.customerName)}, we got your booking request #${o.number} for ${o.booking.when} (${smsMoney(o.totalMinor)}${o.paid ? ", paid" : ""}). ` +
+        `We'll text you once it's confirmed. Details: ${receiptUrl}`,
+    );
+  }
   return toGsm(
     `${shopName}: thanks ${firstName(o.customerName)}, we got your order #${o.number} (${smsMoney(o.totalMinor)}${o.paid ? ", paid" : ""}). ` +
       `We'll text you when it's ready. Receipt: ${receiptUrl}`,
@@ -106,11 +126,13 @@ export function customerReceivedSms(shopName: string, o: MessageOrder, receiptUr
 /** Text for a status change, or null when that change isn't worth an SMS. */
 export function customerStatusSms(
   shopName: string,
-  o: Pick<MessageOrder, "number" | "deliveryMethod" | "totalMinor">,
+  o: Pick<MessageOrder, "number" | "deliveryMethod" | "totalMinor" | "booking">,
   status: OrderStatus,
   extra: { pickupInstructions?: string | null; reason?: string | null } = {},
 ): string | null {
   const n = `#${o.number}`;
+  const what = o.booking ? `booking ${n} for ${o.booking.when}` : `order ${n}`;
+  if (o.booking && status === "processing") return toGsm(`${shopName}: your ${what} is confirmed. Where: ${clip(o.booking.where, 90)}`);
   switch (status) {
     case "processing":
       return toGsm(`${shopName}: your order ${n} is confirmed and being prepared.`);
@@ -123,7 +145,7 @@ export function customerStatusSms(
     case "cancelled":
     case "refunded":
       return toGsm(
-        `${shopName}: sorry, your order ${n} was cancelled.` +
+        `${shopName}: sorry, your ${what} was cancelled.` +
           (extra.reason ? ` Reason: ${clip(extra.reason, 80)}.` : "") +
           (status === "refunded" ? ` Your ${smsMoney(o.totalMinor)} refund is on its way and can take a few working days.` : ""),
       );

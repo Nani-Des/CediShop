@@ -5,6 +5,7 @@ import { useActionState, useState, useTransition, type FormEvent } from "react";
 import { saveProduct } from "@/app/app/catalog-actions";
 import { ImageUploader } from "@/components/dashboard/image-uploader";
 import { Alert, Button, Field, Input, Select, Textarea } from "@/components/ui/form";
+import { DURATIONS, durationLabel, SERVICE_LOCATIONS, type ServiceLocation } from "@/lib/booking";
 import { MAX_PRODUCT_IMAGES, type FormState } from "@/lib/validation";
 
 export type ProductFormValues = {
@@ -16,6 +17,8 @@ export type ProductFormValues = {
   compareAtPrice: string;
   trackStock: boolean;
   stock: string;
+  durationMinutes: number;
+  serviceLocation: ServiceLocation;
   categoryId: string;
   images: string[];
   isActive: boolean;
@@ -133,6 +136,41 @@ export function ProductForm({
                 <Input name="stock" inputMode="numeric" defaultValue={initial.stock} placeholder="10" className="max-w-40" invalid={!!e.stock} />
               </Field>
             )}
+          </section>
+        )}
+        {type === "service" && (
+          <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6">
+            <div>
+              <h2 className="font-semibold">Booking</h2>
+              <p className="text-sm text-slate-500">
+                Customers pick a free time, then you accept it. Set your opening hours in{" "}
+                <Link href="/settings#bookings" className="text-emerald-700 hover:underline">
+                  Settings
+                </Link>
+                .
+              </p>
+            </div>
+            <Field label="How long does it take?" name="durationMinutes" errors={e.durationMinutes}>
+              <Select name="durationMinutes" defaultValue={String(initial.durationMinutes)} className="max-w-52" invalid={!!e.durationMinutes}>
+                {DURATIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {durationLabel(d)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <fieldset className="space-y-2">
+              <legend className="mb-1 text-sm font-medium text-slate-800">Where does it happen?</legend>
+              {(Object.keys(SERVICE_LOCATIONS) as ServiceLocation[]).map((l) => (
+                <label key={l} className="flex items-start gap-3">
+                  <input type="radio" name="serviceLocation" value={l} defaultChecked={initial.serviceLocation === l} className="mt-1 h-4 w-4 accent-emerald-600" />
+                  <span>
+                    <span className="block text-sm font-medium">{SERVICE_LOCATIONS[l].title}</span>
+                    <span className="text-xs text-slate-500">{SERVICE_LOCATIONS[l].hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
           </section>
         )}
         {(type !== "good" || !trackStock) && <input type="hidden" name="stock" value="" />}

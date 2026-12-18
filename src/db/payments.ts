@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { orderEvents, orderItems, orders, products, tenants } from "@/db/schema";
+import { getBusyTimes } from "@/db/booking-times";
+import { bookings, orderEvents, orderItems, orders, products, tenants } from "@/db/schema";
+import { hasRoom } from "@/lib/booking";
 import { orderIdFromReference, PAYMENT_WINDOW_MINUTES, paymentEmail, paymentExpired, paymentReference } from "@/lib/payments";
 import { initializeTransaction, PaystackError, verifyTransaction } from "@/lib/paystack";
 import { shopBaseUrl } from "@/lib/platform";
@@ -53,6 +55,7 @@ export async function startPayment(tenantId: string, orderId: string): Promise<s
         customerEmail: orders.customerEmail,
         customerPhone: orders.customerPhone,
         createdAt: orders.createdAt,
+        method: orders.deliveryMethod,
       },
       shop: { slug: tenants.slug, customDomain: tenants.customDomain, subaccount: tenants.paystackSubaccountCode },
     })
@@ -72,7 +75,7 @@ export async function startPayment(tenantId: string, orderId: string): Promise<s
     email: paymentEmail(row.order.customerEmail, row.order.customerPhone),
     amountMinor: row.order.totalMinor,
     reference,
-    callbackUrl: `${shopBaseUrl(row.shop)}/order/${row.order.id}?placed=1`,
+    callbackUrl: `${shopBaseUrl(row.shop)}/order/${row.order.id}${row.order.method === "booking" ? "" : "?placed=1"}`,
     subaccount: row.shop.subaccount,
     platformFeeMinor: row.order.platformFeeMinor,
     metadata: { order_id: row.order.id, order_number: row.order.number, tenant_id: tenantId },
@@ -144,11 +147,23 @@ export async function confirmPayment(reference: string): Promise<PaymentResult> 
         from (select product_id, sum(quantity)::int as qty from ${orderItems} where order_id = ${orderId} group by product_id) x
         where p.id = x.product_id and p.stock is not null`);
     }
+    // A booking paid late may have lost its time to someone else. The money is
+    // in, so keep the booking and warn the merchant, who can call the customer or refund it.
+    let clash = false;
+    const [booking] = await t
+      .select({ startsAt: bookings.startsAt, endsAt: bookings.endsAt, settings: tenants.booking })
+      .from(bookings)
+      .innerJoin(tenants, eq(tenants.id, bookings.tenantId))
+      .where(eq(bookings.orderId, orderId));
+    if (booking) {
+      const busy = await getBusyTimes(t, row.tenantId, booking.startsAt, booking.endsAt, orderId);
+      clash = !hasRoom(busy, booking.startsAt, (booking.endsAt.getTime() - booking.startsAt.getTime()) / 60_000, booking.settings.capacity);
+    }
     await t.insert(orderEvents).values({
       tenantId: row.tenantId,
       orderId,
       type: "paid",
-      note: reinstated ? "Paid after the payment window closed; order restored" : null,
+      note: clash ? "Paid late: this time has since been booked by someone else. Call the customer before accepting." : reinstated ? "Paid after the payment window closed; order restored" : null,
     });
     return { status: "paid", tenantId: row.tenantId, orderId, reinstated, newlyPaid: true } as const;
   });

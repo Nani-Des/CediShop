@@ -36,7 +36,8 @@ export async function listOrders(tenantId: string, opts: { filter?: OrderFilter 
       paymentStatus: orders.paymentStatus,
       deliveryMethod: orders.deliveryMethod,
       createdAt: orders.createdAt,
-      itemCount: sql<number>`(select coalesce(sum(${orderItems.quantity}), 0)::int from ${orderItems} where ${orderItems.orderId} = ${orders.id})`,
+      // Table names written out: in a one-table select Drizzle drops them, and a bare "id" would mean order_items.id.
+      itemCount: sql<number>`(select coalesce(sum(i.quantity), 0)::int from ${orderItems} i where i.order_id = ${orders}.id)`,
     })
     .from(orders)
     .where(and(eq(orders.tenantId, tenantId), filterWhere(opts.filter)))

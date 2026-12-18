@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { ProductForm } from "@/components/dashboard/product-form";
 import { listCategoriesWithCounts } from "@/db/queries/catalog";
 import { requireShop } from "@/lib/auth/dal";
+import { DEFAULT_DURATION } from "@/lib/booking";
 
 export const metadata: Metadata = { title: "Add product" };
 
@@ -36,6 +37,8 @@ async function NewProduct() {
         compareAtPrice: "",
         trackStock: false,
         stock: "",
+        durationMinutes: DEFAULT_DURATION,
+        serviceLocation: "shop",
         categoryId: "",
         images: [],
         isActive: true,

@@ -7,6 +7,7 @@ import { deleteProduct } from "@/app/app/catalog-actions";
 import { ProductForm } from "@/components/dashboard/product-form";
 import { getProductForEdit, listCategoriesWithCounts } from "@/db/queries/catalog";
 import { requireShop } from "@/lib/auth/dal";
+import { DEFAULT_DURATION } from "@/lib/booking";
 import { storeUrl } from "@/lib/platform";
 import { toCedisInput } from "@/lib/money";
 
@@ -61,6 +62,8 @@ async function EditProduct({ params }: Pick<PageProps<"/app/products/[id]">, "pa
           compareAtPrice: toCedisInput(product.compareAtPriceMinor),
           trackStock: product.stock !== null,
           stock: product.stock?.toString() ?? "",
+          durationMinutes: product.durationMinutes ?? DEFAULT_DURATION,
+          serviceLocation: product.serviceLocation ?? "shop",
           categoryId: product.categoryId ?? "",
           images: product.images,
           isActive: product.isActive,
