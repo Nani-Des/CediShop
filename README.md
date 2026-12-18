@@ -81,12 +81,14 @@ src/
       actions.ts            Server Actions: auth + shop create/update
       catalog-actions.ts    Server Actions: products, categories, uploads, logo
       payment-actions.ts    Server Actions: payout account, payment options
+      order-actions.ts      Server Action: move an order along (accept, ready, complete, cancel)
     admin/                  super admin         (Module 10)
   components/store/         storefront UI (sections.tsx = homepage sections & heroes)
   db/schema.ts              all tables (every business table has tenant_id)
   db/queries/               tenant-scoped data access
   db/orders.ts              placeOrder: the checkout transaction
   db/payments.ts            start/confirm Paystack payments, expire unpaid orders
+  db/notify.ts              order alerts (SMS + email), each attempt logged
   lib/platform.ts           root domain, reserved subdomains, host parsing
   lib/theme.ts              palettes, fonts, CSS variable mapping
   lib/auth/dal.ts           requireUser / requireShop / requireOwner
@@ -97,6 +99,9 @@ src/
   lib/fulfillment.ts        a shop's pickup/delivery options
   lib/payments.ts           commission, payment choices, references (pure rules)
   lib/paystack.ts           Paystack API client + webhook signature check
+  lib/order-status.ts       order workflow: allowed steps, labels
+  lib/messages.ts           SMS/email wording (GSM-7 safe)
+  lib/sms.ts, lib/email.ts  Arkesel and Resend clients
 scripts/                    migrate, seed, test runner
 drizzle/                    generated SQL migrations
 ```
@@ -183,6 +188,29 @@ drizzle/                    generated SQL migrations
 - **Testing locally:** Paystack can't reach `localhost` webhooks, but the return
   page confirms payments on its own. To test webhooks, expose the dev server
   with a tunnel (e.g. `ngrok http 3000`) and set its URL in Paystack test mode.
+
+## Order management & alerts
+
+- Workflow: **New → Preparing → Ready** (for pickup / out for delivery) **→ Completed**,
+  or **Cancelled** from any open step. Owners and staff can move orders on the order
+  page; the allowed steps live in `lib/order-status.ts` and are re-checked inside a
+  row-locked transaction, so stale tabs or double clicks can't skip or repeat a step.
+- Cancelling puts tracked stock back. If the order was paid online it is **refunded
+  through Paystack first** (status *Refunded*); if Paystack refuses, nothing changes.
+- Online orders waiting for payment can't be acted on.
+- Every step is recorded in `order_events` (who, when, reason) and shown as the
+  order's **History**, together with every message sent.
+- **Alerts** (sent with `after()`, so they never slow a page; best-effort, one try):
+  - merchant: SMS to the shop's contact phone + email to its contact email (or the
+    owner's login email) for each new order — at checkout for pay-later orders,
+    once paid for online orders (only once, even if the webhook and the return page race)
+  - customer: confirmation SMS with the receipt link; SMS when the order is being
+    prepared, ready / on its way, or cancelled (with the reason and any refund)
+- SMS go through **Arkesel**, email through **Resend**. Texts are kept to plain
+  GSM-7 characters ("GHS", straight quotes) — one ₵ or emoji would double the cost.
+- Without `ARKESEL_API_KEY` / `RESEND_API_KEY`, messages are skipped and logged as
+  "Not sent" on the order.
+- The customer's receipt page shows a progress tracker and the cancellation reason.
 
 ## Database
 

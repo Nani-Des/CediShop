@@ -3,10 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
+import { OrderActions } from "@/components/dashboard/order-actions";
 import { OrderStatusBadge, PaymentBadge } from "@/components/dashboard/order-status";
-import { getOrder } from "@/db/orders";
+import { getOrder, getOrderHistory } from "@/db/orders";
 import { requireShop } from "@/lib/auth/dal";
 import { formatDateTime, formatMoney } from "@/lib/money";
+import { allowedTransitions, statusLabel, type OrderStatus } from "@/lib/order-status";
 import { estimatedPayout, paymentExpired } from "@/lib/payments";
 import { toWhatsAppNumber } from "@/lib/validation";
 
@@ -30,8 +32,9 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
   const { shop } = await requireShop();
   if (!z.uuid().safeParse(id).success) notFound();
   // Scoped by shop.id: another shop's order id simply isn't found.
-  const order = await getOrder(shop.id, id);
+  const [order, history] = await Promise.all([getOrder(shop.id, id), getOrderHistory(shop.id, id)]);
   if (!order) notFound();
+  const allowed = allowedTransitions(order.status, order.paymentStatus);
 
   const delivery = order.deliveryMethod === "delivery";
   const firstName = order.customerName.split(" ")[0];
@@ -42,9 +45,17 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">Order #{order.number}</h1>
         <PaymentBadge paymentStatus={order.paymentStatus} status={order.status} />
-        <OrderStatusBadge status={order.status} />
+        <OrderStatusBadge status={order.status} method={order.deliveryMethod} />
         <span className="text-sm text-slate-500">{formatDateTime(order.createdAt)}</span>
       </div>
+
+      {/* Always mounted, so the confirmation survives the last step (when no steps are left). */}
+      <OrderActions
+        orderId={order.id}
+        allowed={allowed}
+        method={order.deliveryMethod}
+        refundLabel={order.paymentStatus === "paid" ? formatMoney(order.totalMinor) : null}
+      />
 
       <div className="grid gap-6 md:grid-cols-[1fr_300px]">
         <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -97,7 +108,9 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
             </p>
           ) : (
             <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              💵 Customer pays you on {delivery ? "delivery" : "pickup"} (cash or Mobile Money).
+              {order.status === "completed"
+                ? `💵 Customer paid you on ${delivery ? "delivery" : "pickup"}.`
+                : `💵 Customer pays you on ${delivery ? "delivery" : "pickup"} (cash or Mobile Money).`}
             </p>
           )}
         </section>
@@ -133,7 +146,56 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
           </section>
         </aside>
       </div>
-      <p className="text-sm text-slate-500">Updating order status (preparing, completed…) and SMS alerts are coming soon.</p>
+      <History history={history} method={order.deliveryMethod} />
     </div>
+  );
+}
+
+const EVENT_TEXT: Record<string, string> = { placed: "Order placed", paid: "Paid online" };
+const TEMPLATE_TEXT: Record<string, string> = {
+  merchant_new_order: "New-order alert to you",
+  customer_received: "Order confirmation to customer",
+  customer_processing: "“Being prepared” to customer",
+  customer_ready: "“Ready” to customer",
+  customer_cancelled: "Cancellation to customer",
+  customer_refunded: "Cancellation & refund to customer",
+};
+
+function History({ history, method }: { history: Awaited<ReturnType<typeof getOrderHistory>>; method: string | null }) {
+  const rows = [
+    ...history.events.map((e) => ({
+      id: e.id,
+      at: e.createdAt,
+      text: e.type === "status" && e.status ? statusLabel(e.status as OrderStatus, method) : (EVENT_TEXT[e.type] ?? e.type),
+      detail: [e.actor ?? e.actorEmail, e.note].filter(Boolean).join(" · "),
+      tone: "event" as const,
+    })),
+    ...history.notifications.map((n) => ({
+      id: n.id,
+      at: n.createdAt,
+      text: `${n.channel === "sms" ? "SMS" : "Email"}: ${TEMPLATE_TEXT[n.template] ?? n.template}`,
+      detail:
+        n.status === "sent" ? `Sent to ${n.recipient}` : n.status === "skipped" ? `Not sent — ${n.error ?? "skipped"}` : `Failed — ${n.error ?? "unknown error"}`,
+      tone: n.status === "sent" ? ("sent" as const) : n.status === "failed" ? ("failed" as const) : ("skipped" as const),
+    })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  if (!rows.length) return null;
+  const dot = { event: "bg-slate-400", sent: "bg-emerald-500", failed: "bg-red-500", skipped: "bg-slate-300" };
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-6">
+      <h2 className="mb-4 font-semibold">History</h2>
+      <ol className="space-y-3 text-sm">
+        {rows.map((r) => (
+          <li key={r.id} className="flex gap-3">
+            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot[r.tone]}`} aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className={r.tone === "event" ? "font-medium" : ""}>{r.text}</span>
+              {r.detail && <span className={`block text-xs ${r.tone === "failed" ? "text-red-600" : "text-slate-500"}`}>{r.detail}</span>}
+            </span>
+            <time className="shrink-0 text-xs text-slate-400">{formatDateTime(r.at)}</time>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }

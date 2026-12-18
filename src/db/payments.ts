@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { orderItems, orders, products, tenants } from "@/db/schema";
+import { orderEvents, orderItems, orders, products, tenants } from "@/db/schema";
 import { orderIdFromReference, PAYMENT_WINDOW_MINUTES, paymentEmail, paymentExpired, paymentReference } from "@/lib/payments";
 import { initializeTransaction, PaystackError, verifyTransaction } from "@/lib/paystack";
 import { shopBaseUrl } from "@/lib/platform";
@@ -82,7 +82,8 @@ export async function startPayment(tenantId: string, orderId: string): Promise<s
 }
 
 export type PaymentResult =
-  | { status: "paid"; tenantId: string; orderId: string; reinstated: boolean }
+  /** newlyPaid: this call marked it paid (so it alone sends the new-order alerts). */
+  | { status: "paid"; tenantId: string; orderId: string; reinstated: boolean; newlyPaid: boolean }
   | { status: "pending" | "failed" | "unknown" };
 
 /**
@@ -107,7 +108,7 @@ export async function confirmPayment(reference: string): Promise<PaymentResult> 
     .where(eq(orders.id, orderId))
     .limit(1);
   if (!row || row.paymentStatus === "on_fulfillment") return { status: "unknown" };
-  if (row.paymentStatus === "paid") return { status: "paid", tenantId: row.tenantId, orderId, reinstated: false };
+  if (row.paymentStatus === "paid") return { status: "paid", tenantId: row.tenantId, orderId, reinstated: false, newlyPaid: false };
 
   const tx = await verifyTransaction(reference);
   if (tx.status !== "success") {
@@ -128,7 +129,7 @@ export async function confirmPayment(reference: string): Promise<PaymentResult> 
       .from(orders)
       .where(eq(orders.id, orderId))
       .for("update");
-    if (order.paymentStatus === "paid") return { status: "paid", tenantId: row.tenantId, orderId, reinstated: false } as const;
+    if (order.paymentStatus === "paid") return { status: "paid", tenantId: row.tenantId, orderId, reinstated: false, newlyPaid: false } as const;
 
     // Paid after the payment window closed: the order was cancelled and its
     // stock released. The customer has paid, so bring the order back.
@@ -143,6 +144,12 @@ export async function confirmPayment(reference: string): Promise<PaymentResult> 
         from (select product_id, sum(quantity)::int as qty from ${orderItems} where order_id = ${orderId} group by product_id) x
         where p.id = x.product_id and p.stock is not null`);
     }
-    return { status: "paid", tenantId: row.tenantId, orderId, reinstated } as const;
+    await t.insert(orderEvents).values({
+      tenantId: row.tenantId,
+      orderId,
+      type: "paid",
+      note: reinstated ? "Paid after the payment window closed; order restored" : null,
+    });
+    return { status: "paid", tenantId: row.tenantId, orderId, reinstated, newlyPaid: true } as const;
   });
 }

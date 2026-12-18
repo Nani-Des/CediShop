@@ -9,7 +9,7 @@ import { storeUrl } from "@/lib/platform";
 
 export const metadata: Metadata = { title: "Orders" };
 
-const FILTERS: (OrderFilter | "all")[] = ["all", "pending", "awaiting", "processing", "completed", "cancelled"];
+const FILTERS: (OrderFilter | "all")[] = ["all", "pending", "awaiting", "processing", "ready", "completed", "cancelled"];
 const filterLabel = (f: OrderFilter | "all") => (f === "all" ? "All" : f === "awaiting" ? "Awaiting payment" : ORDER_STATUS_LABELS[f]);
 
 export default function OrdersPage({ searchParams }: PageProps<"/app/orders">) {
@@ -91,7 +91,7 @@ async function OrderList({ searchParams }: Pick<PageProps<"/app/orders">, "searc
                 </span>
                 <span className="font-medium tabular-nums">{formatMoney(o.totalMinor)}</span>
                 <PaymentBadge paymentStatus={o.paymentStatus} status={o.status} />
-                <OrderStatusBadge status={o.status} />
+                <OrderStatusBadge status={o.status} method={o.deliveryMethod} />
               </Link>
             </li>
           ))}

@@ -41,6 +41,8 @@ export const orderStatus = pgEnum("order_status", [
   "pending",
   "paid",
   "processing",
+  /** Ready for pickup, or out for delivery. */
+  "ready",
   "completed",
   "cancelled",
   "refunded",
@@ -242,6 +244,51 @@ export const orderItems = pgTable(
     quantity: integer("quantity").notNull(),
   },
   (t) => [index().on(t.orderId)],
+).enableRLS();
+
+/** What happened to an order, and who did it — shown as the order's history. */
+export const orderEvents = pgTable(
+  "order_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    /** placed | paid | status | refund */
+    type: text("type").notNull(),
+    /** The status the order moved to (for type "status"). */
+    status: orderStatus("status"),
+    note: text("note"),
+    /** The merchant/staff member who did it; null for the customer or the system. */
+    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [index().on(t.orderId)],
+).enableRLS();
+
+/** Every SMS/email we try to send: what, to whom, and whether it went out. */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "cascade" }),
+    channel: text("channel").notNull(), // sms | email
+    /** Which message, e.g. merchant_new_order, customer_ready. */
+    template: text("template").notNull(),
+    recipient: text("recipient").notNull(),
+    /** sent | failed | skipped (no provider configured / no recipient) */
+    status: text("status").notNull(),
+    providerRef: text("provider_ref"),
+    error: text("error"),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [index().on(t.orderId), index().on(t.tenantId, t.createdAt)],
 ).enableRLS();
 
 export type Tenant = typeof tenants.$inferSelect;

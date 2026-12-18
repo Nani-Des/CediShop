@@ -140,6 +140,14 @@ export function verifyTransaction(reference: string) {
   return call<VerifiedTransaction>(`/transaction/verify/${encodeURIComponent(reference)}`);
 }
 
+/** Full refund of a successful transaction. Paystack processes it asynchronously. */
+export function createRefund(reference: string, note?: string | null) {
+  return call<{ status?: string; amount?: number }>("/refund", {
+    method: "POST",
+    body: { transaction: reference, ...(note ? { merchant_note: note.slice(0, 200) } : {}) },
+  });
+}
+
 // ─── Webhooks ───────────────────────────────────────────────────────────────
 
 /** Paystack signs each webhook body with HMAC-SHA512 of the secret key (x-paystack-signature). */

@@ -1,4 +1,6 @@
 import { revalidateTag } from "next/cache";
+import { after } from "next/server";
+import { notifyNewOrder } from "@/db/notify";
 import { confirmPayment } from "@/db/payments";
 import { tenantTag } from "@/db/queries/storefront";
 import { verifyWebhookSignature } from "@/lib/paystack";
@@ -29,6 +31,8 @@ export async function POST(request: Request) {
     const result = await confirmPayment(event.data.reference);
     // A late payment brought a cancelled order back and took its stock again.
     if (result.status === "paid" && result.reinstated) revalidateTag(tenantTag(result.tenantId), "max");
+    // Only the call that marked it paid sends the alerts (the return page may race us).
+    if (result.status === "paid" && result.newlyPaid) after(() => notifyNewOrder(result.orderId));
   }
   // Acknowledge everything else so Paystack doesn't keep retrying.
   return new Response("ok");

@@ -1,15 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { Suspense } from "react";
 import { z } from "zod";
 import { ClearCart, PayNow } from "@/components/store/cart-ui";
 import { storeButton } from "@/components/store/product";
 import { getOrder } from "@/db/orders";
+import { notifyNewOrder } from "@/db/notify";
 import { confirmPayment } from "@/db/payments";
 import { getShop } from "@/db/queries/storefront";
 import { formatDateTime, formatMoney } from "@/lib/money";
+import { progressSteps } from "@/lib/order-status";
 import { orderIdFromReference, PAYMENT_WINDOW_MINUTES, paymentExpired } from "@/lib/payments";
 import { PaystackError } from "@/lib/paystack";
 
@@ -43,7 +45,10 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
   if (order.paymentStatus === "awaiting" && typeof reference === "string" && orderIdFromReference(reference) === order.id) {
     try {
       const result = await confirmPayment(reference);
-      if (result.status === "paid") order = (await getOrder(shop.id, id)) ?? order;
+      if (result.status === "paid") {
+        order = (await getOrder(shop.id, id)) ?? order;
+        if (result.newlyPaid) after(() => notifyNewOrder(result.orderId));
+      }
       else if (result.status === "pending" || result.status === "failed") paymentNote = result.status;
     } catch (err) {
       if (!(err instanceof PaystackError)) throw err;
@@ -55,6 +60,23 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
   const paid = order.paymentStatus === "paid";
   const awaiting = order.paymentStatus === "awaiting";
   const expired = awaiting && (order.status === "cancelled" || paymentExpired(order.createdAt));
+  // Cancelled by the shop (refunded if it was paid online).
+  const cancelled = !awaiting && (order.status === "cancelled" || order.status === "refunded");
+  const refunded = order.status === "refunded";
+  const ended = expired || cancelled;
+  const n = `Order #${order.number}`;
+  const heading = expired
+    ? `${n} expired`
+    : cancelled
+      ? `${n} cancelled`
+      : awaiting
+        ? `${n}: payment needed`
+        : order.status === "completed"
+          ? `${n} completed`
+          : paid
+            ? `${n} paid`
+            : `${n} received`;
+  const lastNote = cancelled ? order.cancelReason : null;
   const summary = [
     `Hi ${shop.name}! I just placed order #${order.number}:`,
     ...order.items.map((i) => `• ${i.quantity} × ${i.name}`),
@@ -66,19 +88,32 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
       {placed && <ClearCart />}
       <div className="text-center">
         <p className="text-5xl" aria-hidden>
-          {expired ? "⌛" : awaiting ? "💳" : "🎉"}
+          {expired ? "⌛" : cancelled ? "😔" : awaiting ? "💳" : "🎉"}
         </p>
         <h1 className="mt-4 text-3xl font-bold bold:font-black bold:uppercase minimal:font-light">
-          {expired ? `Order #${order.number} expired` : awaiting ? `Order #${order.number}: payment needed` : paid ? `Order #${order.number} paid` : `Order #${order.number} received`}
+          {heading}
         </h1>
         <p className="mt-2 text-store-muted">
           {expired
             ? "This order was cancelled because payment wasn't completed in time. You haven't been charged."
-            : awaiting
+            : cancelled
+              ? `${shop.name} cancelled this order${lastNote ? `: “${lastNote}”` : "."}${refunded ? ` Your ${formatMoney(order.totalMinor)} refund is on its way and can take a few working days to reach you.` : ""}`
+              : awaiting
               ? `Your order is saved, but it isn't paid yet. We'll hold your items for ${PAYMENT_WINDOW_MINUTES} minutes.`
               : `Thanks, ${order.customerName.split(" ")[0]}! ${shop.name} will contact you on ${order.customerPhone}${paid ? " about your order." : " to confirm."}`}
         </p>
       </div>
+
+      {!awaiting && !cancelled && (
+        <ol className="grid grid-cols-4 gap-2 text-center text-xs" aria-label="Order progress">
+          {progressSteps(order.status, order.deliveryMethod).map((step) => (
+            <li key={step.status} aria-current={step.current ? "step" : undefined} className="space-y-2">
+              <span className={`block h-1.5 rounded-full ${step.done ? "bg-store-primary" : "bg-store-muted/20"}`} />
+              <span className={step.current ? "font-semibold" : step.done ? "" : "text-store-muted"}>{step.label}</span>
+            </li>
+          ))}
+        </ol>
+      )}
 
       {awaiting && !expired && (
         <div className="space-y-3 rounded-store border border-store-primary/30 bg-store-primary/10 p-5 text-sm">
@@ -93,7 +128,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
         </div>
       )}
 
-      <section className={`space-y-4 rounded-store bg-store-surface p-6 bold:border-2 bold:border-store-fg ${expired ? "opacity-60" : ""}`}>
+      <section className={`space-y-4 rounded-store bg-store-surface p-6 bold:border-2 bold:border-store-fg ${ended ? "opacity-60" : ""}`}>
         <ul className="space-y-2">
           {order.items.map((i) => (
             <li key={i.id} className="flex justify-between gap-3">
@@ -114,7 +149,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
         </div>
       </section>
 
-      {!expired && (
+      {!ended && (
         <section className="space-y-2 text-sm">
           <p>
             <strong>{delivery ? "Delivery to:" : "Pickup:"}</strong>{" "}
@@ -145,7 +180,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
         <Link href="/" className="text-sm text-store-muted underline">
           Back to the shop
         </Link>
-        {!expired && <p className="text-xs text-store-muted">Keep this page&apos;s link — it&apos;s your receipt.</p>}
+        {!ended && <p className="text-xs text-store-muted">Keep this page&apos;s link — it&apos;s your receipt.</p>}
       </div>
     </div>
   );

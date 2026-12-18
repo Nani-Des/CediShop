@@ -1,18 +1,11 @@
-import { and, count, desc, eq, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { orderItems, orders } from "@/db/schema";
+import { ORDER_STATUS_LABELS, type OrderStatus } from "@/lib/order-status";
 
 /** Merchant-dashboard order queries. Not cached; always scoped by tenantId. */
 
-export const ORDER_STATUS_LABELS = {
-  pending: "New",
-  paid: "Paid",
-  processing: "Preparing",
-  completed: "Completed",
-  cancelled: "Cancelled",
-  refunded: "Refunded",
-} as const;
-export type OrderStatus = keyof typeof ORDER_STATUS_LABELS;
+export { ORDER_STATUS_LABELS, type OrderStatus };
 export const isOrderStatus = (s: unknown): s is OrderStatus => typeof s === "string" && s in ORDER_STATUS_LABELS;
 
 /**
@@ -26,6 +19,8 @@ function filterWhere(filter: OrderFilter | undefined) {
   if (!filter) return undefined;
   if (filter === "awaiting") return and(eq(orders.status, "pending"), eq(orders.paymentStatus, "awaiting"));
   if (filter === "pending") return and(eq(orders.status, "pending"), ne(orders.paymentStatus, "awaiting"));
+  // Refunded orders are cancelled ones that had been paid online.
+  if (filter === "cancelled") return inArray(orders.status, ["cancelled", "refunded"]);
   return eq(orders.status, filter);
 }
 
@@ -60,7 +55,8 @@ export async function countOrders(tenantId: string) {
     .groupBy(orders.status, orders.paymentStatus);
   const counts: Partial<Record<OrderFilter, number>> & { all: number } = { all: 0 };
   for (const r of rows) {
-    const key: OrderFilter = r.status === "pending" && r.paymentStatus === "awaiting" ? "awaiting" : r.status;
+    const key: OrderFilter =
+      r.status === "pending" && r.paymentStatus === "awaiting" ? "awaiting" : r.status === "refunded" ? "cancelled" : r.status;
     counts[key] = (counts[key] ?? 0) + r.n;
     counts.all += r.n;
   }

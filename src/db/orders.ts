@@ -1,10 +1,11 @@
-import { and, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { customers, orderItems, orders, products, tenants } from "@/db/schema";
+import { customers, notifications, orderEvents, orderItems, orders, products, tenants, users } from "@/db/schema";
 import { releaseExpiredOrders } from "@/db/payments";
 import { availableMethods } from "@/lib/fulfillment";
 import { availablePayments, PAY_ON_FULFILLMENT, PAYSTACK, platformFee } from "@/lib/payments";
-import { paystackConfigured } from "@/lib/paystack";
+import { canTransition, cancelledStatus, type OrderStatus } from "@/lib/order-status";
+import { createRefund, PaystackError, paystackConfigured } from "@/lib/paystack";
 import type { CheckoutInput } from "@/lib/validation";
 
 /** A problem the shopper can fix (sold out, price changed…). The message is shown to them. */
@@ -134,6 +135,7 @@ export async function placeOrder(tenantId: string, input: CheckoutInput) {
         quantity,
       })),
     );
+    await tx.insert(orderEvents).values({ tenantId, orderId: order.id, type: "placed" });
 
     return order;
   });
@@ -164,6 +166,110 @@ export async function getOrder(tenantId: string, orderId: string) {
     .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)))
     .limit(1);
   if (!order) return null;
-  const items = await db.select().from(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.tenantId, tenantId)));
-  return { ...order, items };
+  const [items, [cancel]] = await Promise.all([
+    db.select().from(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.tenantId, tenantId))),
+    // The reason the shop gave when cancelling (shown to the customer).
+    order.status === "cancelled" || order.status === "refunded"
+      ? db
+          .select({ note: orderEvents.note })
+          .from(orderEvents)
+          .where(and(eq(orderEvents.orderId, order.id), inArray(orderEvents.status, ["cancelled", "refunded"])))
+          .orderBy(desc(orderEvents.createdAt))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+  return { ...order, items, cancelReason: cancel?.note ?? null };
+}
+
+// ─── Merchant: moving orders along ──────────────────────────────────────────
+
+/** A status change the merchant can't make (shown to them). */
+export class OrderActionError extends Error {}
+
+/**
+ * Moves an order to `to` (see lib/order-status.ts for the allowed steps).
+ * Cancelling puts tracked stock back and, for an order paid online, refunds
+ * it through Paystack first — if the refund fails, nothing changes.
+ * The row lock stops two staff members (or double clicks) acting at once.
+ */
+export async function changeOrderStatus(
+  tenantId: string,
+  orderId: string,
+  to: OrderStatus,
+  opts: { actorId: string; reason?: string | null },
+): Promise<{ status: OrderStatus; refunded: boolean }> {
+  return db.transaction(async (tx) => {
+    const [order] = await tx
+      .select({ status: orders.status, paymentStatus: orders.paymentStatus, paymentRef: orders.paymentRef })
+      .from(orders)
+      .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)))
+      .for("update");
+    if (!order) throw new OrderActionError("We couldn't find that order.");
+    if (!canTransition(order.status, to, order.paymentStatus)) {
+      throw new OrderActionError(
+        order.paymentStatus === "awaiting"
+          ? "This order isn't paid yet. You can act on it once the customer pays."
+          : "This order has already moved on. Refresh to see its latest status.",
+      );
+    }
+
+    let status = to;
+    let refunded = false;
+    if (to === "cancelled") {
+      status = cancelledStatus(order.paymentStatus);
+      if (status === "refunded") {
+        if (!order.paymentRef) throw new OrderActionError("This payment can't be refunded automatically. Please contact support.");
+        try {
+          await createRefund(order.paymentRef, opts.reason);
+        } catch (err) {
+          if (err instanceof PaystackError) throw new OrderActionError(`Paystack couldn't refund this order (${err.message}). It wasn't cancelled.`);
+          throw err;
+        }
+        refunded = true;
+      }
+      // Back on the shelf.
+      await tx.execute(sql`
+        update ${products} p set stock = p.stock + x.qty
+        from (select product_id, sum(quantity)::int as qty from ${orderItems} where order_id = ${orderId} group by product_id) x
+        where p.id = x.product_id and p.tenant_id = ${tenantId} and p.stock is not null`);
+    }
+
+    await tx.update(orders).set({ status }).where(eq(orders.id, orderId));
+    await tx.insert(orderEvents).values({ tenantId, orderId, type: "status", status, note: opts.reason ?? null, actorId: opts.actorId });
+    return { status, refunded };
+  });
+}
+
+/** An order's history for the dashboard: what happened, and the messages sent. */
+export async function getOrderHistory(tenantId: string, orderId: string) {
+  const [events, sent] = await Promise.all([
+    db
+      .select({
+        id: orderEvents.id,
+        type: orderEvents.type,
+        status: orderEvents.status,
+        note: orderEvents.note,
+        createdAt: orderEvents.createdAt,
+        actor: users.name,
+        actorEmail: users.email,
+      })
+      .from(orderEvents)
+      .leftJoin(users, eq(users.id, orderEvents.actorId))
+      .where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.tenantId, tenantId)))
+      .orderBy(asc(orderEvents.createdAt)),
+    db
+      .select({
+        id: notifications.id,
+        channel: notifications.channel,
+        template: notifications.template,
+        recipient: notifications.recipient,
+        status: notifications.status,
+        error: notifications.error,
+        createdAt: notifications.createdAt,
+      })
+      .from(notifications)
+      .where(and(eq(notifications.orderId, orderId), eq(notifications.tenantId, tenantId)))
+      .orderBy(asc(notifications.createdAt)),
+  ]);
+  return { events, notifications: sent };
 }

@@ -13,8 +13,8 @@ Modules are built in order: each one depends only on those before it.
 | 4 | **Storefront & theming engine** | 2–3 templates, section-based theme editor, product pages, search, categories, SEO & per-shop metadata | ✅ Done |
 | 5 | **Cart, checkout & orders** | Cart, guest checkout, delivery/pickup options, order creation with per-shop order numbers | ✅ Done |
 | 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | ✅ Done |
-| 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | ⏳ Next |
-| 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | |
+| 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | ✅ Done |
+| 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | ⏳ Next |
 | 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | |
 | 10 | **Super admin & plans** | `admin.cedishop.com`: approve/suspend shops, plans (Free/Pro), platform metrics | |
 | 11 | **Growth features** | Discount codes, delivery zones, WhatsApp order sharing, shop analytics | |
@@ -22,7 +22,7 @@ Modules are built in order: each one depends only on those before it.
 
 ## Deferred from Module 2
 
-- Phone/SMS one-time-code login → Module 7 (Supabase phone auth + an SMS provider)
+- Phone/SMS one-time-code login → after Module 7, once SMS is proven (Supabase "Send SMS" hook → Arkesel)
 - Custom SMTP (Resend) for auth emails → before launch
 - ~~Logo upload → Module 3~~ ✅
 - Inviting staff members → Module 10
@@ -55,6 +55,15 @@ Modules are built in order: each one depends only on those before it.
 - Plan upgrades (Free → Pro, 5% → 2%) → Module 10; the rates already follow `tenants.plan`
 - Payout history / settlement reports in the dashboard → Module 11 analytics
 - A real run against Paystack **test mode** once keys exist (built and tested against a local stand-in API)
+
+## Deferred from Module 7
+
+- Retrying failed SMS/email (alerts are sent once, best-effort, after the response; every attempt is
+  logged on the order) → a background job in Module 12
+- Customer email copies of updates → if shops ask (customers rarely give an email)
+- Merchant settings to turn individual alerts on/off, and SMS cost tracking per shop → Module 10 (plans)
+- Phone OTP login → see Module 2 above
+- A real run with Arkesel and Resend keys (built and tested against local stand-ins)
 
 ## Key conventions
 

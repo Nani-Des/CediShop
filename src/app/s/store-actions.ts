@@ -3,7 +3,9 @@
 import { updateTag } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
+import { notifyNewOrder } from "@/db/notify";
 import { CheckoutError, getCartProducts, placeOrder } from "@/db/orders";
 import { startPayment } from "@/db/payments";
 import { getShop, tenantTag } from "@/db/queries/storefront";
@@ -74,6 +76,9 @@ export async function checkout(_prev: CheckoutState, formData: FormData): Promis
     if (payUrl) redirect(payUrl);
     redirect(`/order/${order.id}?placed=1&payment=error`);
   }
+  // Pay on pickup/delivery: the order is live now. (Online orders alert once paid.)
+  const orderId = order.id;
+  after(() => notifyNewOrder(orderId));
   // ?placed=1 tells the receipt page to empty the cart (only on this first visit).
   redirect(`/order/${order.id}?placed=1`);
 }
