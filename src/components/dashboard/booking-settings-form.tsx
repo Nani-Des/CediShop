@@ -41,7 +41,7 @@ export function BookingSettingsForm({ initial, today }: { initial: BookingSettin
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium text-slate-800">Opening hours</legend>
           {WEEK.map((i) => (
-            <div key={i} className="flex h-10 items-center gap-3">
+            <div key={i} className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
               <label className="flex w-32 items-center gap-3 text-sm">
                 <input
                   type="checkbox"

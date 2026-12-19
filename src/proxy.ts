@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { liveDomainFor } from "@/db/domain-redirects";
 import { resolveHost } from "@/lib/platform";
 import { copyCookies, withSupabaseSession } from "@/lib/supabase/proxy";
 
@@ -55,10 +56,21 @@ export async function proxy(request: NextRequest) {
     }
     case "admin":
       return NextResponse.rewrite(new URL(`/admin${path === "/" ? "" : path}${url.search}`, url));
-    case "store":
+    case "store": {
+      // A shop with its own domain: send visitors there from the CediShop address.
+      // Only whole pages. A form or in-page navigation already under way finishes
+      // here (browsers label those "empty"), as does the Design page's preview frame.
+      const dest = request.headers.get("sec-fetch-dest");
+      const isPage = (request.method === "GET" || request.method === "HEAD") && (!dest || dest === "document");
+      if (isPage && !target.site.includes(".")) {
+        const domain = await liveDomainFor(target.site);
+        // Temporary (307): browsers must not remember it in case the domain is disconnected.
+        if (domain) return NextResponse.redirect(`https://${domain}${path}${url.search}`, 307);
+      }
       return NextResponse.rewrite(
         new URL(`/s/${encodeURIComponent(target.site)}${path === "/" ? "" : path}${url.search}`, url),
       );
+    }
   }
 }
 

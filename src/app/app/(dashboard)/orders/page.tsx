@@ -6,7 +6,7 @@ import { countOrders, isOrderFilter, listOrders, ORDER_STATUS_LABELS, type Order
 import { requireShop } from "@/lib/auth/dal";
 import { formatDateTime, formatMoney } from "@/lib/money";
 import { methodLabel } from "@/lib/order-status";
-import { storeUrl } from "@/lib/platform";
+import { shopBaseUrl } from "@/lib/platform";
 
 export const metadata: Metadata = { title: "Orders" };
 
@@ -41,7 +41,7 @@ async function OrderList({ searchParams }: Pick<PageProps<"/app/orders">, "searc
         <h2 className="mt-3 text-lg font-semibold">No orders yet</h2>
         <p className="mx-auto mt-1 max-w-sm text-slate-500">When customers check out on your shop, their orders appear here.</p>
         <a
-          href={storeUrl(shop.slug)}
+          href={shopBaseUrl(shop)}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-6 inline-flex h-11 items-center rounded-lg border border-slate-300 bg-white px-5 font-medium hover:bg-slate-50"

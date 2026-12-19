@@ -73,6 +73,7 @@ src/
     s/store-actions.ts      Server Actions for shoppers: refresh cart, place order, book, pay now
     api/paystack/webhook/   Paystack payment notifications (signed)
     api/cron/expire-orders/ cancels unpaid online orders, releases their stock
+    api/cron/check-domains/ re-checks shops' own domains: puts them live, or back if they lapse
     app/                    merchant dashboard (app.cedishop.com)
       (auth)/               login, signup, forgot/reset password, check-email
       auth/callback/        landing route for Supabase email links
@@ -82,6 +83,7 @@ src/
       actions.ts            Server Actions: auth + shop create/update
       catalog-actions.ts    Server Actions: products, categories, uploads, logo
       payment-actions.ts    Server Actions: payout account, payment options
+      domain-actions.ts     Server Actions: connect, check, disconnect a shop's own domain
       order-actions.ts      Server Action: move an order along (accept, ready, complete, cancel)
     admin/                  super admin         (Module 10)
   components/store/         storefront UI (sections.tsx = homepage sections & heroes)
@@ -90,6 +92,8 @@ src/
   db/orders.ts              placeOrder: the checkout transaction
   db/bookings.ts            free times, placeBooking, the merchant's agenda
   db/payments.ts            start/confirm Paystack payments, expire unpaid orders
+  db/domains.ts             connecting a shop's own domain, health checks
+  db/domain-redirects.ts    which domain a CediShop address forwards to (used by the proxy)
   db/notify.ts              order alerts (SMS + email), each attempt logged
   lib/platform.ts           root domain, reserved subdomains, host parsing
   lib/theme.ts              palettes, fonts, CSS variable mapping
@@ -102,6 +106,8 @@ src/
   lib/booking.ts            opening hours, free times, capacity (pure rules)
   lib/payments.ts           commission, payment choices, references (pure rules)
   lib/paystack.ts           Paystack API client + webhook signature check
+  lib/domains.ts            reading a domain name, DNS record names (pure rules)
+  lib/vercel.ts             Vercel domain API, DNS lookup
   lib/order-status.ts       order workflow: allowed steps, labels
   lib/messages.ts           SMS/email wording (GSM-7 safe)
   lib/sms.ts, lib/email.ts  Arkesel and Resend clients
@@ -231,6 +237,26 @@ drizzle/                    generated SQL migrations
   arrives later and the time is gone, the order's History warns the merchant.
 - Merchants see appointments by day under **Bookings**.
 - Times are Ghana time, which is UTC all year.
+
+## Custom domains
+
+- **Pro** shops connect a domain they bought in Settings → **Your own domain**. It can be a whole domain
+  (`kofibakes.com`, with `www` forwarding to it) or a subdomain (`shop.kofibakes.com`).
+- We show the DNS records to add where they bought it. **Check now**, or the hourly
+  `/api/cron/check-domains`, then moves it along:
+  1. A TXT record with a code unique to the shop proves **ownership**. Nothing is sent to Vercel before that.
+     Vercel can't tell our shops apart, so without the code one shop could claim another's domain.
+  2. The domain is added to our Vercel project. If another Vercel account holds it, we show Vercel's own TXT record too.
+  3. DNS must point at Vercel and `https://` must answer. Only then is `tenants.custom_domain` set.
+- `tenants.custom_domain` is the one switch: routing, canonical URLs, receipt links and payment return
+  addresses all follow it. Set-up progress lives in `shop_domains`.
+- The CediShop address then **forwards** (307, same page) to the domain, within 30 seconds. The Design
+  page's preview and forms already open on the old address keep working there.
+- Carts live in the browser per address, so a cart started on the old address doesn't move along.
+- If a live domain stops pointing at us for 30 minutes (two failed checks), the shop goes back to its
+  CediShop address. If Vercel can't be reached, nothing changes.
+- Needs `VERCEL_API_TOKEN` and `VERCEL_PROJECT_ID` (and `VERCEL_TEAM_ID` for a team project). Without
+  them, Settings says domains aren't switched on.
 
 ## Database
 

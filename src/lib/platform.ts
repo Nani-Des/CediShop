@@ -55,7 +55,7 @@ export function storeUrl(slug: string, path = "/") {
 
 /**
  * The address search engines and link previews should use for a shop: its
- * own domain once connected (Module 9), otherwise its CediShop subdomain.
+ * own domain while one is connected, otherwise its CediShop subdomain.
  */
 export function shopBaseUrl(shop: { slug: string; customDomain?: string | null }) {
   return shop.customDomain ? `https://${shop.customDomain}` : storeUrl(shop.slug, "");

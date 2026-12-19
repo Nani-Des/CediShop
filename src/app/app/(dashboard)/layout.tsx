@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { logout, switchShop } from "@/app/app/actions";
 import { NavLinks, NavLinksFallback } from "@/components/dashboard/nav";
 import { requireShop } from "@/lib/auth/dal";
-import { storeUrl } from "@/lib/platform";
+import { shopBaseUrl } from "@/lib/platform";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -58,7 +58,7 @@ async function ShopSwitcher() {
         <p className="truncate font-semibold">{shop.name}</p>
       )}
       <a
-        href={storeUrl(shop.slug)}
+        href={shopBaseUrl(shop)}
         target="_blank"
         rel="noopener noreferrer"
         className="mt-2 inline-block text-xs font-medium text-emerald-700 hover:underline"

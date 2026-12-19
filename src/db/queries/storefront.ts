@@ -15,12 +15,14 @@ import { DEFAULT_COLORS, DEFAULT_SECTIONS, isTemplate, type TemplateName } from 
  */
 
 export const tenantTag = (tenantId: string) => `tenant:${tenantId}`;
+/** Covers "no such shop" answers too, which have no tenant to be tagged with. */
+export const siteTag = (site: string) => `site:${site}`;
 
 /** `site` is either a slug ("kofibakes") or a custom domain ("kofibakes.com"). */
 export async function getShop(site: string) {
   "use cache";
   cacheLife("minutes");
-  cacheTag(`site:${site}`);
+  cacheTag(siteTag(site));
 
   const key = decodeURIComponent(site).toLowerCase();
   const isDomain = key.includes(".");

@@ -50,6 +50,13 @@
       "when": 1797604127265,
       "tag": "0006_bookings",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797683800320,
+      "tag": "0007_custom_domains",
+      "breakpoints": true
     }
   ]
 }

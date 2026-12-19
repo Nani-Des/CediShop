@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BookingSettingsForm } from "@/components/dashboard/booking-settings-form";
+import { DomainCard } from "@/components/dashboard/domain-card";
 import { FulfillmentForm } from "@/components/dashboard/fulfillment-form";
 import { LogoForm } from "@/components/dashboard/logo-form";
 import { PaymentsCard } from "@/components/dashboard/payments-card";
@@ -37,6 +38,9 @@ async function Settings() {
       </div>
       <div className="mb-8">
         <PaymentsCard shop={shop} />
+      </div>
+      <div className="mb-8">
+        <DomainCard shop={shop} />
       </div>
       <div className="mb-8">
         <BookingSettingsForm key={`b-${shop.id}`} initial={shop.booking ?? DEFAULT_BOOKING} today={dateKey(new Date())} />

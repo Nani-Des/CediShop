@@ -15,8 +15,8 @@ Modules are built in order: each one depends only on those before it.
 | 6 | **Payments (Paystack)** | Merchant payout setup → Paystack subaccount, split payments (MoMo + card), webhooks, platform commission | ✅ Done |
 | 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | ✅ Done |
 | 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | ✅ Done |
-| 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | ⏳ Next |
-| 10 | **Super admin & plans** | `admin.cedishop.com`: approve/suspend shops, plans (Free/Pro), platform metrics | |
+| 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | ✅ Done |
+| 10 | **Super admin & plans** | `admin.cedishop.com`: approve/suspend shops, plans (Free/Pro), platform metrics | ⏳ Next |
 | 11 | **Growth features** | Discount codes, delivery zones, WhatsApp order sharing, shop analytics | |
 | 12 | **Hardening & launch** | Postgres Row Level Security, tenant-isolation tests, rate limiting, Sentry, production deploy | |
 
@@ -72,6 +72,16 @@ Modules are built in order: each one depends only on those before it.
 - Customers cancelling their own booking → they contact the shop for now
 - Separate calendars per staff member, and deposits → if shops ask
 - Rate limiting booking requests, since each one holds a time → Module 12
+
+## Deferred from Module 9
+
+- What happens to a connected domain when a shop drops from Pro to Free → Module 10 (plans).
+  Until then it stays live, but is no longer re-checked
+- Scheduling `/api/cron/check-domains` every hour → Module 12, with the expire-orders cron
+- Telling the merchant by SMS/email when their domain goes live or stops working
+  (for now Settings shows it) → Module 12
+- Buying a domain through CediShop → if shops ask
+- A real run against Vercel (built and tested against a local stand-in)
 
 ## Key conventions
 

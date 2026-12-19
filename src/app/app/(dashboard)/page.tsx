@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { products } from "@/db/schema";
 import { countOrders } from "@/db/queries/orders";
 import { requireShop } from "@/lib/auth/dal";
-import { storeUrl } from "@/lib/platform";
+import { shopBaseUrl } from "@/lib/platform";
 
 export default function DashboardHomePage({ searchParams }: PageProps<"/app">) {
   // Own Suspense boundary so client navigations between dashboard pages stay instant.
@@ -20,7 +20,7 @@ export default function DashboardHomePage({ searchParams }: PageProps<"/app">) {
 async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchParams">) {
   const { shop, user } = await requireShop();
   const { welcome, password } = await searchParams;
-  const url = storeUrl(shop.slug);
+  const url = shopBaseUrl(shop);
   const [[{ value: productCount }], orderCounts] = await Promise.all([
     db.select({ value: count() }).from(products).where(eq(products.tenantId, shop.id)),
     countOrders(shop.id),

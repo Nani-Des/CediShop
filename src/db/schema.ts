@@ -15,6 +15,7 @@ import { authUsers } from "drizzle-orm/supabase";
 import { DEFAULT_FULFILLMENT, type Fulfillment } from "@/lib/fulfillment";
 import { DEFAULT_PAYMENT_OPTIONS, type PaymentOptions, type PayoutAccount } from "@/lib/payments";
 import { DEFAULT_BOOKING, type BookingSettings, type ServiceLocation } from "@/lib/booking";
+import type { DnsRecord } from "@/lib/domains";
 import type { ThemeColors, ThemeSection } from "@/lib/theme";
 
 /*
@@ -64,7 +65,7 @@ export const tenants = pgTable("tenants", {
   name: text("name").notNull(),
   tagline: text("tagline"),
   description: text("description"),
-  /** Optional merchant-owned domain, e.g. `kofibakes.com` (Module 9). */
+  /** Merchant-owned domain, e.g. `kofibakes.com`. Set only while it works; see `shop_domains`. */
   customDomain: text("custom_domain").unique(),
   status: tenantStatus("status").notNull().default("active"),
   plan: tenantPlan("plan").notNull().default("free"),
@@ -89,6 +90,31 @@ export const tenants = pgTable("tenants", {
   nextOrderNumber: integer("next_order_number").notNull().default(1001),
   ...timestamps,
 }).enableRLS();
+
+/** A shop's own domain, from "add these DNS records" to live (src/db/domains.ts). */
+export const shopDomains = pgTable(
+  "shop_domains",
+  {
+    tenantId: uuid("tenant_id")
+      .primaryKey()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Not unique: anyone can type a domain, only its real owner can finish connecting it. */
+    domain: text("domain").notNull(),
+    /** This shop's ownership code, published by the merchant as a TXT record. */
+    token: text("token").notNull(),
+    /** What the merchant must add at their registrar, as of the last check. */
+    records: jsonb("records").$type<DnsRecord[]>().notNull().default([]),
+    addedToVercel: boolean("added_to_vercel").notNull().default(false),
+    /** Shown to the merchant when something other than missing records is wrong. */
+    problem: text("problem"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).defaultNow().notNull(),
+    liveAt: timestamp("live_at", { withTimezone: true }),
+    /** First failed check of a live domain; cleared when it recovers. */
+    failingSince: timestamp("failing_since", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [index().on(t.domain)],
+).enableRLS();
 
 export const tenantThemes = pgTable("tenant_themes", {
   tenantId: uuid("tenant_id")

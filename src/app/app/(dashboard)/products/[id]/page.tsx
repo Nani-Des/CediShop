@@ -8,7 +8,7 @@ import { ProductForm } from "@/components/dashboard/product-form";
 import { getProductForEdit, listCategoriesWithCounts } from "@/db/queries/catalog";
 import { requireShop } from "@/lib/auth/dal";
 import { DEFAULT_DURATION } from "@/lib/booking";
-import { storeUrl } from "@/lib/platform";
+import { shopBaseUrl } from "@/lib/platform";
 import { toCedisInput } from "@/lib/money";
 
 export const metadata: Metadata = { title: "Edit product" };
@@ -41,7 +41,7 @@ async function EditProduct({ params }: Pick<PageProps<"/app/products/[id]">, "pa
         <h1 className="text-2xl font-bold">Edit product</h1>
         {product.isActive && (
           <a
-            href={storeUrl(shop.slug, `/p/${product.slug}`)}
+            href={`${shopBaseUrl(shop)}/p/${product.slug}`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-sm font-medium text-emerald-700 hover:underline"

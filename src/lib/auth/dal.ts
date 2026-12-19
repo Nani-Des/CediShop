@@ -51,6 +51,7 @@ export const getMerchantShops = cache(async (userId: string) => {
     .select({
       id: tenants.id,
       slug: tenants.slug,
+      customDomain: tenants.customDomain,
       name: tenants.name,
       tagline: tenants.tagline,
       description: tenants.description,
