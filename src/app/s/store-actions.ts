@@ -5,11 +5,14 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
+import { db } from "@/db";
 import { notifyNewOrder } from "@/db/notify";
 import { placeBooking } from "@/db/bookings";
+import { checkDiscount } from "@/db/discounts";
 import { CheckoutError, getCartProducts, placeOrder } from "@/db/orders";
 import { startPayment } from "@/db/payments";
 import { getShop, tenantTag } from "@/db/queries/storefront";
+import type { DiscountRule } from "@/lib/discounts";
 import { PaystackError } from "@/lib/paystack";
 import { resolveHost } from "@/lib/platform";
 import { bookingSchema, checkoutSchema, formValues, MAX_CART_LINES, type FormState } from "@/lib/validation";
@@ -38,6 +41,15 @@ export async function refreshCart(productIds: string[]): Promise<CartProduct[]> 
   return getCartProducts(shop.id, ids.data);
 }
 
+/** "Apply" next to a discount code: shows what it takes off. Placing the order checks it again. */
+export async function applyDiscount(code: string, subtotalMinor: number): Promise<{ error: string } | { rule: DiscountRule }> {
+  const shop = await currentShop();
+  const input = z.tuple([z.string().max(40), z.number().int().nonnegative()]).safeParse([code, subtotalMinor]);
+  if (!shop || !input.success) return { error: "This code doesn't work. Check the spelling." };
+  const result = await checkDiscount(db, shop.id, ...input.data);
+  return "error" in result ? result : { rule: result.rule };
+}
+
 export type CheckoutState = FormState & { cartChanged?: boolean };
 
 export async function checkout(_prev: CheckoutState, formData: FormData): Promise<CheckoutState> {
@@ -51,7 +63,7 @@ export async function checkout(_prev: CheckoutState, formData: FormData): Promis
     const cartError = fieldErrors.items?.[0] ?? fieldErrors.website?.[0] ?? fieldErrors.expectedSubtotal?.[0];
     if (cartError) return { error: cartError, values };
     // Safety net: an error on a field the form doesn't show must still be visible.
-    const shown = new Set(["name", "phone", "email", "method", "payment", "address", "notes"]);
+    const shown = new Set(["name", "phone", "email", "method", "zone", "payment", "address", "notes", "code"]);
     const hidden = Object.keys(fieldErrors).find((k) => !shown.has(k));
     if (hidden) return { error: "Something went wrong with your order details. Please refresh and try again.", values };
     return { fieldErrors, values };
@@ -61,8 +73,10 @@ export async function checkout(_prev: CheckoutState, formData: FormData): Promis
   try {
     order = await placeOrder(shop.id, parsed.data);
   } catch (err) {
-    if (err instanceof CheckoutError) return { error: err.message, cartChanged: err.cartChanged, values };
-    throw err;
+    if (!(err instanceof CheckoutError)) throw err;
+    // Re-render with the delivery prices available right now.
+    refresh();
+    return err.field ? { fieldErrors: { [err.field]: [err.message] }, values } : { error: err.message, cartChanged: err.cartChanged, values };
   }
   // Stock just changed: refresh the shop's cached pages ("Only 3 left", "Sold out").
   updateTag(tenantTag(shop.id));

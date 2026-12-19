@@ -87,6 +87,12 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
               <dt className="text-slate-500">Subtotal</dt>
               <dd className="tabular-nums">{formatMoney(order.subtotalMinor)}</dd>
             </div>
+            {order.discountMinor > 0 && (
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Discount ({order.discountCode})</dt>
+                <dd className="tabular-nums">−{formatMoney(order.discountMinor)}</dd>
+              </div>
+            )}
             {!booking && (
               <div className="flex justify-between">
                 <dt className="text-slate-500">{methodLabel(order.deliveryMethod)}</dt>
@@ -121,9 +127,11 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
             </p>
           ) : (
             <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              {order.status === "completed"
-                ? `💵 Customer paid you ${payLaterWhen(order.deliveryMethod)}.`
-                : `💵 Customer pays you ${payLaterWhen(order.deliveryMethod)} (cash or Mobile Money).`}
+              {order.totalMinor === 0
+                ? "Nothing to pay: the discount covered it all."
+                : order.status === "completed"
+                  ? `💵 Customer paid you ${payLaterWhen(order.deliveryMethod)}.`
+                  : `💵 Customer pays you ${payLaterWhen(order.deliveryMethod)} (cash or Mobile Money).`}
             </p>
           )}
         </section>

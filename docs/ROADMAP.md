@@ -17,8 +17,9 @@ Modules are built in order: each one depends only on those before it.
 | 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | ✅ Done |
 | 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | ✅ Done |
 | 10 | **Super admin & plans** | `admin.cedishop.com`: suspend shops, give plans, platform metrics; paying for Pro; staff invites | ✅ Done |
-| 11 | **Growth features** | Discount codes, delivery zones, WhatsApp order sharing, shop analytics | ⏳ Next |
-| 12 | **Hardening & launch** | Postgres Row Level Security, tenant-isolation tests, rate limiting, Sentry, production deploy | |
+| 11 | **Growth features** | Discount codes, delivery areas with their own price, WhatsApp ordering and sharing, Sales page | ✅ Done |
+| 12 | **Hardening & launch** | Postgres Row Level Security, tenant-isolation tests, rate limiting, Sentry, production deploy | ⏳ Next |
+| 13 | **Product options** | Sizes and colours, each with its own price and stock | |
 
 ## Deferred from Module 2
 
@@ -31,7 +32,7 @@ Modules are built in order: each one depends only on those before it.
 
 - Deleting photos from Cloudinary when a product/photo is removed (orphan cleanup job) → Module 12
 - ~~Category filter on the storefront → Module 4~~ ✅
-- Product variants (size/colour) → Module 11, if shops ask for it
+- Product variants (size/colour) → Module 13
 
 ## Deferred from Module 4
 
@@ -44,7 +45,7 @@ Modules are built in order: each one depends only on those before it.
 - Changing order status (confirm, ready, completed, cancel + restock) and
   customer/merchant alerts → Module 7. Orders are created as "New" and
   paid on pickup/delivery until Paystack lands in Module 6.
-- Delivery zones / distance-based fees → Module 11 (one flat fee for now)
+- ~~Delivery zones → Module 11~~ ✅
 - Rate limiting checkout → Module 12 (a honeypot field blocks simple bots for now)
 - Customer accounts / order history → only if shops ask (guest checkout by phone)
 
@@ -53,7 +54,7 @@ Modules are built in order: each one depends only on those before it.
 - Refunds (Paystack refund API from the order page) → Module 7, with order status changes
 - Scheduling `/api/cron/expire-orders` every 10 minutes (`vercel.json` crons) → Module 12 deploy
 - ~~Plan upgrades (Free → Pro, 5% → 2%) → Module 10~~ ✅
-- Payout history / settlement reports in the dashboard → Module 11 analytics
+- Payout history / settlement reports in the dashboard → if shops ask
 - A real run against Paystack **test mode** once keys exist (built and tested against a local stand-in API)
 
 ## Deferred from Module 7
@@ -92,6 +93,13 @@ Modules are built in order: each one depends only on those before it.
 - Charging for renewals automatically → if merchants ask (Mobile Money has to be approved each time anyway)
 - Refunding a Pro payment: do it in the Paystack dashboard, then change the plan in the admin area
 - Deleting shops and viewing the dashboard as a merchant → if support needs it
+
+## Deferred from Module 11
+
+- Limiting how fast someone can guess discount codes → Module 12, with the other rate limits
+- Free delivery above an amount, and codes for certain products only → if shops ask
+- Editing a code (for now: delete it and create it again; that also resets its uses)
+- Visitor numbers: the Sales page counts orders, not visits → if shops ask
 
 ## Key conventions
 

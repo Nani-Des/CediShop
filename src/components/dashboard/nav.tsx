@@ -10,6 +10,8 @@ const LINKS: { href: string; label: string; icon: string; soon?: string; ownerOn
   { href: "/design", label: "Design", icon: "🎨", ownerOnly: true },
   { href: "/orders", label: "Orders", icon: "🧾" },
   { href: "/bookings", label: "Bookings", icon: "📅" },
+  { href: "/sales", label: "Sales", icon: "📈", ownerOnly: true },
+  { href: "/discounts", label: "Discounts", icon: "🏷️", ownerOnly: true },
   { href: "/settings", label: "Settings", icon: "⚙️", ownerOnly: true },
   { href: "/staff", label: "Staff", icon: "👥", ownerOnly: true },
   { href: "/plan", label: "Plan", icon: "⭐", ownerOnly: true },

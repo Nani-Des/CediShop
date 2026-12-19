@@ -14,6 +14,7 @@ export const metadata: Metadata = { title: "Plan" };
 const COMPARE: { label: string; free: string; pro: string }[] = [
   { label: "CediShop's fee on online sales", free: `${commissionPercent("free")}%`, pro: `${commissionPercent("pro")}%` },
   { label: "Your own domain (yourshop.com)", free: "No", pro: "Yes" },
+  { label: "Sales figures", free: "Last 7 days", pro: "12 months, best sellers, top customers" },
   { label: "“Powered by CediShop” on your shop", free: "Shown", pro: "Removed" },
   { label: "Helpers with their own login", free: String(STAFF_LIMITS.free), pro: String(STAFF_LIMITS.pro) },
 ];

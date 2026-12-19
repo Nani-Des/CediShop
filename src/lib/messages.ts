@@ -17,6 +17,7 @@ export type MessageOrder = {
   deliveryAddress?: string | null;
   notes?: string | null;
   paid: boolean;
+  discount?: { code: string; amountMinor: number } | null;
   items: { name: string; quantity: number; unitPriceMinor: number }[];
   /** Bookings only: "Sat 19 Dec, 10:00" and where it happens. */
   booking?: { when: string; where: string } | null;
@@ -57,19 +58,21 @@ function itemsLine(items: MessageOrder["items"], max = 70) {
 }
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0];
-const payLater = (o: MessageOrder) => payLaterWhen(o.deliveryMethod);
+/** "PAID online", "pay on pickup", or nothing to pay after a discount. */
+const paySms = (o: MessageOrder) => (o.paid ? "PAID online" : o.totalMinor === 0 ? "nothing to pay" : `pay ${payLaterWhen(o.deliveryMethod)}`);
+const payEmail = (o: MessageOrder) => (o.paid ? "paid online" : o.totalMinor === 0 ? "nothing to pay" : `customer pays ${payLaterWhen(o.deliveryMethod)}`);
 
 // ─── To the merchant ────────────────────────────────────────────────────────
 
 export function merchantNewOrderSms(o: MessageOrder) {
   if (o.booking) {
     return toGsm(
-      `New booking #${o.number}: ${clip(o.items[0]?.name ?? "Service", 50)}, ${o.booking.when}. ${smsMoney(o.totalMinor)} ${o.paid ? "PAID online" : "pay " + payLater(o)}. ` +
+      `New booking #${o.number}: ${clip(o.items[0]?.name ?? "Service", 50)}, ${o.booking.when}. ${smsMoney(o.totalMinor)} ${paySms(o)}. ` +
         `${o.customerName}, ${o.customerPhone}. Open CediShop to accept it.`,
     );
   }
   return toGsm(
-    `New order #${o.number}: ${itemsLine(o.items)}. ${smsMoney(o.totalMinor)} ${o.paid ? "PAID online" : "pay " + payLater(o)}. ` +
+    `New order #${o.number}: ${itemsLine(o.items)}. ${smsMoney(o.totalMinor)} ${paySms(o)}. ` +
       `${o.customerName}, ${o.customerPhone}. Open CediShop to accept it.`,
   );
 }
@@ -83,11 +86,12 @@ export function merchantNewOrderEmail(shopName: string, o: MessageOrder, orderUr
       : "Pickup";
   const subject = `New ${noun} #${o.number} — ${smsMoney(o.totalMinor)}${o.paid ? " (paid)" : ""}`;
   const rows = o.items.map((i) => `${i.quantity} × ${i.name} — ${smsMoney(i.unitPriceMinor * i.quantity)}`);
+  if (o.discount) rows.push(`Discount ${o.discount.code} — minus ${smsMoney(o.discount.amountMinor)}`);
   const lines = [
     `You have a new ${noun} on ${shopName}.`,
     "",
     ...rows,
-    `Total: ${smsMoney(o.totalMinor)} — ${o.paid ? "paid online" : `customer pays ${payLater(o)}`}`,
+    `Total: ${smsMoney(o.totalMinor)} — ${payEmail(o)}`,
     "",
     `Customer: ${o.customerName}, ${o.customerPhone}`,
     place,
@@ -100,7 +104,7 @@ export function merchantNewOrderEmail(shopName: string, o: MessageOrder, orderUr
 <p>You have a new ${noun} on <strong>${e(shopName)}</strong>.</p>
 <h2 style="font-size:18px;margin:16px 0 8px">${o.booking ? "Booking" : "Order"} #${o.number}</h2>
 <ul style="padding-left:18px;margin:0">${rows.map((r) => `<li>${e(r)}</li>`).join("")}</ul>
-<p><strong>Total: ${e(smsMoney(o.totalMinor))}</strong> — ${o.paid ? "paid online ✅" : `customer pays ${payLater(o)}`}</p>
+<p><strong>Total: ${e(smsMoney(o.totalMinor))}</strong> — ${payEmail(o)}${o.paid ? " ✅" : ""}</p>
 <p>Customer: ${e(o.customerName)}, <a href="tel:${e(o.customerPhone)}">${e(o.customerPhone)}</a><br>
 ${e(place)}${o.notes ? `<br>Note: ${e(o.notes)}` : ""}</p>
 <p><a href="${e(orderUrl)}" style="display:inline-block;background:#059669;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Open the ${noun}</a></p>

@@ -5,6 +5,7 @@ import { DomainCard } from "@/components/dashboard/domain-card";
 import { FulfillmentForm } from "@/components/dashboard/fulfillment-form";
 import { LogoForm } from "@/components/dashboard/logo-form";
 import { PaymentsCard } from "@/components/dashboard/payments-card";
+import { WhatsAppForm } from "@/components/dashboard/whatsapp-form";
 import { ShopForm } from "@/components/dashboard/shop-form";
 import { requireShop } from "@/lib/auth/dal";
 import { dateKey, DEFAULT_BOOKING } from "@/lib/booking";
@@ -35,6 +36,9 @@ async function Settings() {
       <div className="mb-8 grid items-start gap-6 lg:grid-cols-2">
         <LogoForm key={shop.id} logoUrl={shop.theme?.logoUrl ?? null} />
         <FulfillmentForm key={`f-${shop.id}`} initial={shop.fulfillment ?? DEFAULT_FULFILLMENT} />
+      </div>
+      <div className="mb-8">
+        <WhatsAppForm key={`w-${shop.id}`} initial={shop.whatsappOrders} hasNumber={Boolean(shop.whatsapp)} />
       </div>
       <div className="mb-8">
         <PaymentsCard shop={shop} />

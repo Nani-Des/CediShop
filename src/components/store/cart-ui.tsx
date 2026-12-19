@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useActionState, useEffect, useState, useTransition, type FormEvent } from "react";
 import { checkout, payOrder, refreshCart, type CheckoutState } from "@/app/s/store-actions";
 import { MAX_LINE_QUANTITY } from "@/lib/cart-limits";
-import type { DeliveryMethod, Fulfillment } from "@/lib/fulfillment";
+import { deliveryFeeFor, type DeliveryMethod, type Fulfillment } from "@/lib/fulfillment";
 import { imageUrl } from "@/lib/images";
 import { payLaterWhen } from "@/lib/order-status";
 import type { PaymentChoice } from "@/lib/payments";
 import { formatMoney } from "@/lib/money";
 import { cart, useCart, type CartLine } from "./cart-store";
+import { DiscountField, useDiscount } from "./discount-ui";
 import { storeButton } from "./product";
 
 // ─── Product page ───────────────────────────────────────────────────────────
@@ -110,7 +111,17 @@ function useSyncedCart() {
   return { ...state, notice, setNotice };
 }
 
-export function CartView() {
+/** "Hi Kofi Bakes! I'd like to order: …", for shops that take orders by chat. */
+function whatsappOrderUrl(number: string, shopName: string, lines: CartLine[], subtotalMinor: number) {
+  const text = [
+    `Hi ${shopName}! I'd like to order:`,
+    ...lines.map((l) => `• ${l.quantity} × ${l.name} (${formatMoney(l.priceMinor * l.quantity)})`),
+    `Total: ${formatMoney(subtotalMinor)}, before delivery`,
+  ].join("\n");
+  return `https://wa.me/${number}?text=${encodeURIComponent(text)}`;
+}
+
+export function CartView({ whatsapp }: { whatsapp: { number: string; shopName: string } | null }) {
   const { lines, subtotalMinor, notice } = useSyncedCart();
 
   if (lines.length === 0) {
@@ -142,7 +153,7 @@ export function CartView() {
                   {l.name}
                 </Link>
                 <p className="text-sm text-store-muted">{formatMoney(l.priceMinor)} each</p>
-                <div className="mt-3 flex items-center gap-4">
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
                   <QuantityStepper
                     value={l.quantity}
                     max={Math.min(l.maxQuantity ?? MAX_LINE_QUANTITY, MAX_LINE_QUANTITY)}
@@ -168,6 +179,16 @@ export function CartView() {
         <Link href="/checkout" className={`${storeButton} w-full`}>
           Checkout
         </Link>
+        {whatsapp && (
+          <a
+            href={whatsappOrderUrl(whatsapp.number, whatsapp.shopName, lines, subtotalMinor)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block text-center font-medium text-store-primary underline"
+          >
+            Order on WhatsApp
+          </a>
+        )}
         <Link href="/#products" className="block text-center text-sm text-store-muted underline">
           Continue shopping
         </Link>
@@ -220,7 +241,12 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
   const payOnline = payment === "online";
   const e = state.fieldErrors ?? {};
   const v = state.values ?? {};
-  const deliveryFee = method === "delivery" ? fulfillment.delivery.feeMinor : 0;
+  const zones = fulfillment.delivery.zones ?? [];
+  const [zone, setZone] = useState("");
+  // Null until the customer picks one of the shop's areas.
+  const deliveryFee = method === "delivery" ? deliveryFeeFor(fulfillment, zone) : 0;
+  const discount = useDiscount(subtotalMinor);
+  const total = subtotalMinor - discount.discountMinor + (deliveryFee ?? 0);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -251,6 +277,7 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
     <form onSubmit={onSubmit} noValidate className="grid gap-10 lg:grid-cols-[1fr_360px]">
       <input type="hidden" name="items" value={JSON.stringify(lines.map((l) => ({ productId: l.productId, quantity: l.quantity })))} />
       <input type="hidden" name="expectedSubtotal" value={subtotalMinor} />
+      {deliveryFee !== null && <input type="hidden" name="expectedTotal" value={total} />}
       <Honeypot />
 
       <div className="space-y-8">
@@ -271,7 +298,7 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
                 <span className="flex items-center justify-between font-medium">
                   {m === "pickup" ? "Pick up" : "Delivery"}
                   <span className="text-sm font-normal text-store-muted">
-                    {m === "pickup" ? "Free" : fulfillment.delivery.feeMinor ? formatMoney(fulfillment.delivery.feeMinor) : "Free"}
+                    {m === "pickup" ? "Free" : deliveryPrice(fulfillment)}
                   </span>
                 </span>
                 <span className="mt-1 block text-sm text-store-muted">
@@ -280,6 +307,18 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
               </label>
             ))}
           </div>
+          {method === "delivery" && zones.length > 0 && (
+            <CheckoutField label="Delivery area" name="zone" error={e.zone?.[0]}>
+              <select id="zone" name="zone" value={zone} onChange={(ev) => setZone(ev.target.value)} className={input} aria-invalid={!!e.zone || undefined}>
+                <option value="">Choose your area</option>
+                {zones.map((z) => (
+                  <option key={z.name} value={z.name}>
+                    {z.name} ({z.feeMinor ? formatMoney(z.feeMinor) : "free"})
+                  </option>
+                ))}
+              </select>
+            </CheckoutField>
+          )}
           {method === "delivery" && (
             <CheckoutField label="Delivery address" name="address" error={e.address?.[0]} hint="Hall and room number, or a landmark the rider can find.">
               <textarea id="address" name="address" rows={2} defaultValue={v.address} className={input} aria-invalid={!!e.address || undefined} />
@@ -307,11 +346,16 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
         </ul>
         <div className="space-y-1 border-t border-store-muted/20 pt-3 text-sm">
           <Row label="Subtotal" value={formatMoney(subtotalMinor)} />
-          <Row label={method === "delivery" ? "Delivery" : "Pickup"} value={deliveryFee ? formatMoney(deliveryFee) : "Free"} />
+          {discount.discountMinor > 0 && <Row label="Discount" value={`−${formatMoney(discount.discountMinor)}`} />}
+          <Row
+            label={method === "delivery" ? "Delivery" : "Pickup"}
+            value={deliveryFee === null ? "Choose your area" : deliveryFee ? formatMoney(deliveryFee) : "Free"}
+          />
         </div>
+        <DiscountField subtotalMinor={subtotalMinor} discount={discount} error={e.code?.[0]} errorCode={v.code} />
         <div className="flex justify-between border-t border-store-muted/20 pt-3 text-lg font-semibold">
           <span>Total</span>
-          <span className="tabular-nums">{formatMoney(subtotalMinor + deliveryFee)}</span>
+          <span className="tabular-nums">{formatMoney(total)}</span>
         </div>
         <p className="text-sm text-store-muted">
           {payOnline
@@ -319,11 +363,19 @@ export function CheckoutForm({ methods, fulfillment, payments }: { methods: Deli
             : `💵 Pay the shop when you ${method === "delivery" ? "receive your order" : "pick it up"} — cash or Mobile Money.`}
         </p>
         <button type="submit" disabled={pending} className={`${storeButton} w-full disabled:opacity-60`}>
-          {pending ? (payOnline ? "Taking you to payment…" : "Placing order…") : payOnline ? `Pay ${formatMoney(subtotalMinor + deliveryFee)}` : "Place order"}
+          {pending ? (payOnline ? "Taking you to payment…" : "Placing order…") : payOnline && total > 0 ? `Pay ${formatMoney(total)}` : "Place order"}
         </button>
       </aside>
     </form>
   );
+}
+
+/** What the Delivery card says before an area is chosen. */
+function deliveryPrice(f: Fulfillment) {
+  const fees = f.delivery.zones?.length ? f.delivery.zones.map((z) => z.feeMinor) : [f.delivery.feeMinor];
+  const lowest = Math.min(...fees);
+  const price = lowest ? formatMoney(lowest) : "Free";
+  return fees.some((fee) => fee !== lowest) ? `From ${lowest ? price : formatMoney(0)}` : price;
 }
 
 export const fieldClass =

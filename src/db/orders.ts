@@ -1,9 +1,11 @@
 import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { checkDiscount } from "@/db/discounts";
 import { currentPlanSql } from "@/db/plan-sql";
 import { bookings, customers, notifications, orderEvents, orderItems, orders, products, tenants, users } from "@/db/schema";
 import { releaseExpiredOrders } from "@/db/payments";
-import { availableMethods } from "@/lib/fulfillment";
+import { availableMethods, deliveryFeeFor } from "@/lib/fulfillment";
+import { formatMoney } from "@/lib/money";
 import { availablePayments, PAY_ON_FULFILLMENT, PAYSTACK, platformFee, type PaymentChoice } from "@/lib/payments";
 import { canTransition, cancelledStatus, type OrderStatus } from "@/lib/order-status";
 import { createRefund, PaystackError, paystackConfigured } from "@/lib/paystack";
@@ -55,22 +57,36 @@ export async function openOrder(tx: Tx, tenantId: string, payment: PaymentChoice
   return { shop, online };
 }
 
-/** Last step: remembers the customer and saves the order with its lines (name and price snapshotted). */
+/**
+ * Last step: applies the discount code, remembers the customer and saves the
+ * order with its lines (name and price snapshotted).
+ */
 export async function createOrder(
   tx: Tx,
   o: {
     tenantId: string;
     shop: OpenShop;
     online: boolean;
-    contact: { name: string; phone: string; email: string | null; notes: string | null };
+    contact: { name: string; phone: string; email: string | null; notes: string | null; code: string | null; expectedTotal?: number };
     lines: { product: { id: string; name: string; priceMinor: number }; quantity: number }[];
     method: "pickup" | "delivery" | "booking";
     deliveryFeeMinor: number;
     address: string | null;
   },
 ) {
-  const { tenantId, shop, online, contact, lines, deliveryFeeMinor } = o;
+  const { tenantId, shop, contact, lines, deliveryFeeMinor } = o;
   const subtotalMinor = lines.reduce((sum, l) => sum + l.product.priceMinor * l.quantity, 0);
+
+  const discount = contact.code ? await checkDiscount(tx, tenantId, contact.code, subtotalMinor, contact.phone) : null;
+  if (discount && "error" in discount) throw new CheckoutError(discount.error, false, "code");
+  const discountMinor = discount?.discountMinor ?? 0;
+  const totalMinor = subtotalMinor - discountMinor + deliveryFeeMinor;
+  // E.g. the shop changed its delivery fee, or replaced the code, while the customer was filling in the form.
+  if (contact.expectedTotal !== undefined && contact.expectedTotal !== totalMinor) {
+    throw new CheckoutError(`The total is now ${formatMoney(totalMinor)}. Please check it and try again.${discount ? " If you still see another total, remove the code and apply it again." : ""}`);
+  }
+  // Nothing left to pay: there is no payment to send the customer to.
+  const online = o.online && totalMinor > 0;
 
   // One customer record per phone number, per shop.
   const [customer] = await tx
@@ -94,11 +110,14 @@ export async function createOrder(
       status: "pending",
       subtotalMinor,
       deliveryFeeMinor,
-      totalMinor: subtotalMinor + deliveryFeeMinor,
+      discountMinor,
+      discountCode: discount?.rule.code ?? null,
+      discountCodeId: discount?.id ?? null,
+      totalMinor,
       paymentProvider: online ? PAYSTACK : PAY_ON_FULFILLMENT,
       // Online orders wait for Paystack to confirm; stock (or the time) stays held meanwhile.
       paymentStatus: online ? "awaiting" : "on_fulfillment",
-      platformFeeMinor: online ? platformFee(subtotalMinor, shop.plan) : 0,
+      platformFeeMinor: online ? platformFee(subtotalMinor - discountMinor, shop.plan) : 0,
       deliveryMethod: o.method,
       deliveryAddress: o.address,
       notes: contact.notes,
@@ -132,6 +151,9 @@ export async function placeOrder(tenantId: string, input: CheckoutInput) {
     if (!availableMethods(shop.fulfillment).includes(input.method)) {
       throw new CheckoutError(`${input.method === "delivery" ? "Delivery" : "Pickup"} isn't available. Please choose another option.`);
     }
+    const deliveryFeeMinor = input.method === "delivery" ? deliveryFeeFor(shop.fulfillment, input.zone) : 0;
+    if (deliveryFeeMinor === null) throw new CheckoutError("Choose the area to deliver to.", false, "zone");
+    const zone = shop.fulfillment.delivery.zones?.length ? `${input.zone}: ` : "";
 
     // Current prices and availability — only this shop's visible products.
     // Services aren't sold through the cart: they're booked (db/bookings.ts).
@@ -177,8 +199,9 @@ export async function placeOrder(tenantId: string, input: CheckoutInput) {
       contact: input,
       lines,
       method: input.method,
-      deliveryFeeMinor: input.method === "delivery" ? shop.fulfillment.delivery.feeMinor : 0,
-      address: input.method === "delivery" ? input.address : null,
+      deliveryFeeMinor,
+      // The area goes in front of the address, so it shows wherever the address does.
+      address: input.method === "delivery" ? `${zone}${input.address}` : null,
     });
   });
 }

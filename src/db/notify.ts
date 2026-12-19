@@ -59,6 +59,7 @@ async function loadOrder(orderId: string) {
     deliveryAddress: row.order.deliveryAddress,
     notes: row.order.notes,
     paid: row.order.paymentStatus === "paid",
+    discount: row.order.discountMinor > 0 ? { code: row.order.discountCode ?? "", amountMinor: row.order.discountMinor } : null,
     items,
     booking: booking ? { when: formatWhen(booking.startsAt), where: whereText(booking.location, row.shop.location, row.order.deliveryAddress) } : null,
   };

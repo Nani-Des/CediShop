@@ -7,6 +7,7 @@ import { formatMoney } from "@/lib/money";
 import type { PaymentChoice } from "@/lib/payments";
 import type { FormState } from "@/lib/validation";
 import { CheckoutField, CustomerFields, fieldClass, Honeypot, Notice, PaymentPicker, Row } from "./cart-ui";
+import { DiscountField, useDiscount } from "./discount-ui";
 import { storeButton } from "./product";
 
 const chip = "cursor-pointer rounded-store border-2 text-center transition has-focus-visible:ring-2 has-focus-visible:ring-store-primary";
@@ -32,6 +33,8 @@ export function BookingForm({
   const e = state.fieldErrors ?? {};
   const v = state.values ?? {};
   const payOnline = payment === "online";
+  const discount = useDiscount(service.priceMinor);
+  const total = service.priceMinor - discount.discountMinor;
 
   // `days` is refreshed when a time was just taken, so the picks may be gone.
   const day = days.find((d) => d.date === pickedDate) ?? days[0];
@@ -56,6 +59,7 @@ export function BookingForm({
     <form onSubmit={onSubmit} noValidate className="grid gap-10 lg:grid-cols-[1fr_360px]">
       <input type="hidden" name="productId" value={service.id} />
       <input type="hidden" name="expectedPrice" value={service.priceMinor} />
+      <input type="hidden" name="expectedTotal" value={total} />
       <input type="hidden" name="slot" value={time ? `${day.date}T${time}` : ""} />
       <Honeypot />
 
@@ -121,16 +125,23 @@ export function BookingForm({
             <span className="text-store-muted">Where:</span> {where}
           </p>
         </div>
+        {discount.discountMinor > 0 && (
+          <div className="space-y-1 text-sm">
+            <Row label="Price" value={formatMoney(service.priceMinor)} />
+            <Row label="Discount" value={`−${formatMoney(discount.discountMinor)}`} />
+          </div>
+        )}
+        <DiscountField subtotalMinor={service.priceMinor} discount={discount} error={e.code?.[0]} errorCode={v.code} />
         <div className="flex justify-between border-t border-store-muted/20 pt-3 text-lg font-semibold">
           <span>Total</span>
-          <span className="tabular-nums">{formatMoney(service.priceMinor)}</span>
+          <span className="tabular-nums">{formatMoney(total)}</span>
         </div>
         <p className="text-sm text-store-muted">
           {payOnline ? "🔒 You'll pay with Mobile Money or card on Paystack's secure page, then come back here. " : "💵 Pay the shop at the appointment. "}
           The shop will confirm your booking.
         </p>
         <button type="submit" disabled={pending} className={`${storeButton} w-full disabled:opacity-60`}>
-          {pending ? (payOnline ? "Taking you to payment…" : "Booking…") : payOnline ? `Pay ${formatMoney(service.priceMinor)}` : "Request booking"}
+          {pending ? (payOnline ? "Taking you to payment…" : "Booking…") : payOnline && total > 0 ? `Pay ${formatMoney(total)}` : "Request booking"}
         </button>
       </aside>
     </form>

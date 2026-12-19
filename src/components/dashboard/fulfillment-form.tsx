@@ -3,6 +3,7 @@
 import { useActionState, useState, useTransition, type FormEvent } from "react";
 import { updateFulfillment } from "@/app/app/actions";
 import { Alert, Button, Field, Input, Textarea } from "@/components/ui/form";
+import { DeliveryAreas } from "./delivery-areas";
 import type { Fulfillment } from "@/lib/fulfillment";
 import { toCedisInput } from "@/lib/money";
 import type { FormState } from "@/lib/validation";
@@ -12,6 +13,7 @@ export function FulfillmentForm({ initial }: { initial: Fulfillment }) {
   const [, startTransition] = useTransition();
   const [pickup, setPickup] = useState(initial.pickup.enabled);
   const [delivery, setDelivery] = useState(initial.delivery.enabled);
+  const [pricing, setPricing] = useState<"flat" | "areas">(initial.delivery.zones?.length ? "areas" : "flat");
   const e = state.fieldErrors ?? {};
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -52,10 +54,27 @@ export function FulfillmentForm({ initial }: { initial: Fulfillment }) {
           </span>
         </label>
         {delivery && (
-          <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
-            <Field label="Delivery fee (GH₵)" name="deliveryFee" errors={e.deliveryFee} hint="Leave empty for free delivery.">
-              <Input name="deliveryFee" inputMode="decimal" placeholder="5.00" defaultValue={toCedisInput(initial.delivery.feeMinor || null)} invalid={!!e.deliveryFee} />
-            </Field>
+          <div className="space-y-4">
+            <fieldset className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+              <legend className="sr-only">Delivery price</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="deliveryPricing" value="flat" checked={pricing === "flat"} onChange={() => setPricing("flat")} className="h-4 w-4 accent-emerald-600" />
+                One price
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="deliveryPricing" value="areas" checked={pricing === "areas"} onChange={() => setPricing("areas")} className="h-4 w-4 accent-emerald-600" />
+                Price per area
+              </label>
+            </fieldset>
+            {/* Both stay on the page, so switching back and forth loses nothing. A hidden fee isn't sent: its error would be invisible. */}
+            <div hidden={pricing !== "flat"}>
+              <Field label="Delivery fee (GH₵)" name="deliveryFee" errors={e.deliveryFee} hint="Leave empty for free delivery.">
+                <Input disabled={pricing !== "flat"} name="deliveryFee" inputMode="decimal" placeholder="5.00" defaultValue={toCedisInput(initial.delivery.feeMinor || null)} invalid={!!e.deliveryFee} className="max-w-40" />
+              </Field>
+            </div>
+            <div hidden={pricing !== "areas"}>
+              <DeliveryAreas initial={initial.delivery.zones ?? []} error={e.zones?.[0]} />
+            </div>
             <Field label="Where you deliver" name="deliveryNote" errors={e.deliveryNote} hint="e.g. “All halls on Legon campus, same day”.">
               <Input name="deliveryNote" defaultValue={initial.delivery.note ?? ""} invalid={!!e.deliveryNote} />
             </Field>

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { MAX_CART_LINES, MAX_LINE_QUANTITY } from "./cart-limits";
 import { DAY_NAMES, dateKey, DURATIONS, type BookingSettings, type DayHours } from "./booking";
+import { CODE_PATTERN, normalizeCode } from "./discounts";
+import { MAX_ZONES, type DeliveryZone } from "./fulfillment";
 import { parseCedis } from "./money";
 import { isValidSlug } from "./platform";
 import { FONT_NAMES, PALETTE_NAMES } from "./theme";
@@ -317,6 +319,10 @@ const customerFields = {
   // Only on the page when someone has to travel to the customer.
   address: sometimes(optionalText(300)),
   notes: sometimes(optionalText(500)),
+  /** Discount code, only sent once applied. */
+  code: sometimes(optionalText(40)),
+  /** The total on the customer's screen, in pesewas. The order is refused if ours differs. */
+  expectedTotal: z.coerce.number().int().nonnegative().optional(),
   /** Honeypot: hidden from people, filled in by spam bots. */
   website: z.string().max(0, "Spam check failed").optional(),
 };
@@ -334,6 +340,8 @@ export const checkoutSchema = z
   .object({
     ...customerFields,
     method: z.enum(["pickup", "delivery"], "Choose pickup or delivery"),
+    /** Delivery area, when the shop has them. */
+    zone: sometimes(optionalText(60)),
     items: z.string().transform((raw, ctx) => {
       let parsed: unknown;
       try {
@@ -360,17 +368,49 @@ export const checkoutSchema = z
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
 
+/** The areas a merchant typed, or what is wrong with them. */
+function parseZones(raw: string): DeliveryZone[] | string {
+  let rows: unknown;
+  try {
+    rows = JSON.parse(raw);
+  } catch {
+    return "The areas couldn't be read. Please try again.";
+  }
+  const parsed = z.array(z.object({ name: z.string(), fee: z.string() })).max(MAX_ZONES).safeParse(rows);
+  if (!parsed.success) return `You can add up to ${MAX_ZONES} areas.`;
+  if (parsed.data.length === 0) return "Add at least one area.";
+
+  const zones: DeliveryZone[] = [];
+  for (const row of parsed.data) {
+    const name = row.name.trim().replace(/\s+/g, " ");
+    if (!name) return "Every area needs a name.";
+    if (name.length > 60) return "Keep area names under 60 characters.";
+    if (zones.some((other) => other.name.toLowerCase() === name.toLowerCase())) return `“${name}” is in the list twice.`;
+    const feeMinor = row.fee.trim() ? parseCedis(row.fee) : 0;
+    if (feeMinor === null || feeMinor > 1_000_000) return `Check the fee for “${name}”, e.g. 15 or 12.50.`;
+    zones.push({ name, feeMinor });
+  }
+  return zones;
+}
+
 export const fulfillmentSchema = z
   .object({
     pickupEnabled: checkbox,
     pickupInstructions: sometimes(optionalText(300)),
     deliveryEnabled: checkbox,
+    deliveryPricing: z.enum(["flat", "areas"]).catch("flat"),
     deliveryFee: sometimes(cedis("delivery fee")),
+    /** JSON from the areas list: [{ name, fee }], fee as typed. */
+    zones: sometimes(z.string()),
     deliveryNote: sometimes(optionalText(300)),
   })
   .superRefine((v, ctx) => {
     if (!v.pickupEnabled && !v.deliveryEnabled) {
       ctx.addIssue({ code: "custom", path: ["pickupEnabled"], message: "Offer at least one way to get orders" });
+    }
+    if (v.deliveryEnabled && v.deliveryPricing === "areas") {
+      const zones = parseZones(v.zones);
+      if (typeof zones === "string") ctx.addIssue({ code: "custom", path: ["zones"], message: zones });
     }
   })
   .transform((v) => ({
@@ -379,6 +419,7 @@ export const fulfillmentSchema = z
       enabled: v.deliveryEnabled,
       // Empty fee = free delivery.
       feeMinor: v.deliveryFee ?? 0,
+      ...(v.deliveryEnabled && v.deliveryPricing === "areas" ? { zones: parseZones(v.zones) as DeliveryZone[] } : {}),
       ...(v.deliveryNote ? { note: v.deliveryNote } : {}),
     },
   }));
@@ -444,3 +485,34 @@ export const bookingSettingsSchema = z
     const daysOff = [...new Set(v.daysOff.split(",").filter((d) => z.iso.date().safeParse(d).success && d >= today))].sort();
     return { hours, capacity: v.capacity, noticeHours: v.noticeHours, horizonDays: v.horizonDays, daysOff };
   });
+
+/** `today` is a date key: the last day can't be in the past. */
+export const discountSchema = (today: string) =>
+  z
+    .object({
+      code: z.string().transform(normalizeCode).pipe(z.string().regex(CODE_PATTERN, "Use 3 to 20 letters and numbers")),
+      kind: z.enum(["percent", "amount"], "Choose percent or amount"),
+      percent: sometimes(z.string().trim()),
+      amount: sometimes(cedis("discount")),
+      minSpend: sometimes(cedis("minimum spend")),
+      maxUses: sometimes(z.string().trim().regex(/^([1-9]\d{0,5})?$/, "Enter a number from 1, or leave it empty")),
+      endsOn: sometimes(z.union([z.literal(""), z.iso.date("Choose a date")])),
+      oncePerCustomer: checkbox,
+    })
+    .superRefine((v, ctx) => {
+      if (v.kind === "percent" && !/^([1-9]\d?|100)$/.test(v.percent)) {
+        ctx.addIssue({ code: "custom", path: ["percent"], message: "Enter a whole number from 1 to 100" });
+      }
+      if (v.kind === "amount" && !v.amount) ctx.addIssue({ code: "custom", path: ["amount"], message: "Enter how much it takes off" });
+      if (v.endsOn && v.endsOn < today) ctx.addIssue({ code: "custom", path: ["endsOn"], message: "Choose today or later" });
+    })
+    .transform((v) => ({
+      code: v.code,
+      kind: v.kind,
+      value: v.kind === "percent" ? Number(v.percent) : (v.amount ?? 0),
+      minSubtotalMinor: v.minSpend ?? 0,
+      maxUses: v.maxUses ? Number(v.maxUses) : null,
+      endsAt: v.endsOn ? new Date(`${v.endsOn}T23:59:59Z`) : null,
+      oncePerCustomer: v.oncePerCustomer,
+    }));
+export type DiscountInput = z.infer<ReturnType<typeof discountSchema>>;

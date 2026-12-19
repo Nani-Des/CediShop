@@ -2,6 +2,7 @@ import { and, count, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { escapeLike } from "@/db/like";
 import { currentPlanSql } from "@/db/plan-sql";
+import { isSale } from "@/db/sales";
 import { adminEvents, memberships, orders, planPayments, products, tenants, users } from "@/db/schema";
 
 /**
@@ -11,9 +12,6 @@ import { adminEvents, memberships, orders, planPayments, products, tenants, user
 
 export const DAYS = 30;
 const recent = sql`now() - make_interval(days => ${DAYS})`;
-
-/** Orders that count as sales: not cancelled or refunded, and not still waiting for online payment. */
-const isSale = sql`${orders.status} not in ('cancelled', 'refunded') and ${orders.paymentStatus} <> 'awaiting'`;
 
 export async function getPlatformStats() {
   const [[shops], [sales], [plans]] = await Promise.all([

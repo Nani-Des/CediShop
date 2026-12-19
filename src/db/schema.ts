@@ -16,6 +16,7 @@ import { DEFAULT_FULFILLMENT, type Fulfillment } from "@/lib/fulfillment";
 import { DEFAULT_PAYMENT_OPTIONS, type PaymentOptions, type PayoutAccount } from "@/lib/payments";
 import { DEFAULT_BOOKING, type BookingSettings, type ServiceLocation } from "@/lib/booking";
 import type { DnsRecord } from "@/lib/domains";
+import type { DiscountKind } from "@/lib/discounts";
 import type { ThemeColors, ThemeSection } from "@/lib/theme";
 
 /*
@@ -92,6 +93,8 @@ export const tenants = pgTable("tenants", {
   payments: jsonb("payments").$type<PaymentOptions>().notNull().default(DEFAULT_PAYMENT_OPTIONS),
   /** How customers can receive orders. Edited in Settings → Delivery & pickup. */
   fulfillment: jsonb("fulfillment").$type<Fulfillment>().notNull().default(DEFAULT_FULFILLMENT),
+  /** Offer "Order on WhatsApp" in the cart (needs `whatsapp`). */
+  whatsappOrders: boolean("whatsapp_orders").notNull().default(true),
   /** Opening hours and limits for booking services. Edited in Settings → Bookings. */
   booking: jsonb("booking").$type<BookingSettings>().notNull().default(DEFAULT_BOOKING),
   /** Next per-shop order number (#1001, #1002…). Incremented atomically at checkout. */
@@ -236,6 +239,29 @@ export const customers = pgTable(
   (t) => [uniqueIndex().on(t.tenantId, t.phone)],
 ).enableRLS();
 
+export const discountCodes = pgTable(
+  "discount_codes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Uppercase, no spaces (lib/discounts normalizeCode). */
+    code: text("code").notNull(),
+    kind: text("kind").$type<DiscountKind>().notNull(),
+    /** Percent (1–100), or pesewas off. */
+    value: integer("value").notNull(),
+    minSubtotalMinor: integer("min_subtotal_minor").notNull().default(0),
+    /** Null = no limit. Uses are counted from orders, see db/discounts.ts. */
+    maxUses: integer("max_uses"),
+    oncePerCustomer: boolean("once_per_customer").notNull().default(true),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [uniqueIndex().on(t.tenantId, t.code)],
+).enableRLS();
+
 export const orders = pgTable(
   "orders",
   {
@@ -253,6 +279,10 @@ export const orders = pgTable(
     status: orderStatus("status").notNull().default("pending"),
     subtotalMinor: integer("subtotal_minor").notNull(),
     deliveryFeeMinor: integer("delivery_fee_minor").notNull().default(0),
+    /** Taken off the items (never off delivery), and the code as the customer knew it. */
+    discountMinor: integer("discount_minor").notNull().default(0),
+    discountCode: text("discount_code"),
+    discountCodeId: uuid("discount_code_id").references(() => discountCodes.id, { onDelete: "set null" }),
     totalMinor: integer("total_minor").notNull(),
     paymentProvider: text("payment_provider"),
     paymentStatus: paymentStatus("payment_status").notNull().default("on_fulfillment"),
@@ -266,7 +296,7 @@ export const orders = pgTable(
     notes: text("notes"),
     ...timestamps,
   },
-  (t) => [uniqueIndex().on(t.tenantId, t.number), index().on(t.tenantId, t.status)],
+  (t) => [uniqueIndex().on(t.tenantId, t.number), index().on(t.tenantId, t.status), index().on(t.tenantId, t.createdAt), index().on(t.discountCodeId)],
 ).enableRLS();
 
 export const orderItems = pgTable(

@@ -162,6 +162,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
         </ul>
         <div className="space-y-1 border-t border-store-muted/20 pt-3 text-sm">
           <Row label="Subtotal" value={formatMoney(order.subtotalMinor)} />
+          {order.discountMinor > 0 && <Row label={`Discount (${order.discountCode})`} value={`−${formatMoney(order.discountMinor)}`} />}
           {!booking && <Row label={delivery ? "Delivery" : "Pickup"} value={order.deliveryFeeMinor ? formatMoney(order.deliveryFeeMinor) : "Free"} />}
         </div>
         <div className="flex justify-between border-t border-store-muted/20 pt-3 text-lg font-semibold">
@@ -182,6 +183,8 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
             <strong>Payment:</strong>{" "}
             {paid
               ? `paid online${order.paidAt ? ` on ${formatDateTime(order.paidAt)}` : ""} ✓`
+              : order.totalMinor === 0
+                ? "nothing to pay."
               : awaiting
                 ? "not paid yet."
                 : `pay ${shop.name} ${booking ? payLaterWhen("booking") : delivery ? "when you receive your order" : "when you pick it up"} — cash or Mobile Money.`}

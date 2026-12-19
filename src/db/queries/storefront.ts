@@ -50,6 +50,7 @@ export async function getShop(site: string) {
     whatsapp: tenant.whatsapp,
     location: tenant.location,
     customDomain: tenant.customDomain,
+    whatsappOrders: tenant.whatsappOrders,
     fulfillment: tenant.fulfillment ?? DEFAULT_FULFILLMENT,
     payments: tenant.payments ?? DEFAULT_PAYMENT_OPTIONS,
     booking: tenant.booking ?? DEFAULT_BOOKING,

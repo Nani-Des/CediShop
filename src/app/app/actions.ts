@@ -238,6 +238,15 @@ export async function updateFulfillment(_prev: FormState, formData: FormData): P
   return { ok: true, message: "Saved — checkout shows these options now.", values };
 }
 
+/** Settings → WhatsApp orders. */
+export async function updateWhatsappOrders(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { shop } = await requireOwner();
+  const whatsappOrders = formData.get("whatsappOrders") === "on";
+  await db.update(tenants).set({ whatsappOrders }).where(eq(tenants.id, shop.id));
+  updateTag(tenantTag(shop.id));
+  return { ok: true, message: whatsappOrders ? "Saved. The button is on." : "Saved. The button is hidden." };
+}
+
 export async function updateBookingSettings(_prev: FormState, formData: FormData): Promise<FormState> {
   const { shop } = await requireOwner();
   const parsed = bookingSettingsSchema.safeParse(Object.fromEntries(formData));

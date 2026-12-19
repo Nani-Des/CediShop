@@ -101,6 +101,8 @@ src/
   db/admin.ts               the only queries that read across shops (admin area)
   db/domains.ts             connecting a shop's own domain, health checks
   db/domain-redirects.ts    which domain a CediShop address forwards to (used by the proxy)
+  db/discounts.ts           checking and managing discount codes
+  db/sales.ts               Sales page figures; `isSale` decides what counts as a sale
   db/notify.ts              order alerts (SMS + email), each attempt logged
   lib/platform.ts           root domain, reserved subdomains, host parsing
   lib/theme.ts              palettes, fonts, CSS variable mapping
@@ -109,7 +111,9 @@ src/
   lib/validation.ts         zod schemas, Ghana phone normalisation
   lib/images.ts             Cloudinary URL resizing + "is this shop's own upload?" check
   lib/cloudinary.ts         signed-upload tickets (server only)
-  lib/fulfillment.ts        a shop's pickup/delivery options
+  lib/fulfillment.ts        a shop's pickup/delivery options, delivery areas
+  lib/discounts.ts          what a discount code takes off (pure rules)
+  lib/analytics.ts          periods and columns on the Sales page (pure rules)
   lib/booking.ts            opening hours, free times, capacity (pure rules)
   lib/payments.ts           commission, payment choices, references (pure rules)
   lib/paystack.ts           Paystack API client + webhook signature check
@@ -178,9 +182,33 @@ drizzle/                    generated SQL migrations
   cart refreshed), reserves stock with `stock >= qty` conditional updates (two
   shoppers can't both buy the last item), upserts the customer, and saves the
   order with a snapshot of names, prices and contact details.
-- Each shop chooses pickup and/or delivery (flat fee) in **Settings**.
+- Each shop chooses pickup and/or delivery in **Settings**. Delivery has one price, or a list of areas with their own
+  price. The area the customer picks is saved in front of the address ("Madina: near the mosque").
+- Checkout sends the total the customer saw. If ours differs (say the delivery fee just changed), the order is refused
+  and the page shows the new total.
 - The receipt page (`/order/<id>`) is scoped to the shop and offers a
   "send order on WhatsApp" link; merchants see orders under **Orders**.
+
+## Discount codes
+
+- Owners create codes under **Discounts**: percent or amount off, with an optional minimum spend, number of uses, last
+  day, and once per phone number. They work at checkout and when booking.
+- A code takes money off the items, never off delivery. CediShop's commission is on what's left.
+- Uses are counted from orders, so a cancelled, refunded or never-paid order gives its use back. Checkouts in one shop
+  run one at a time, so two customers can't both take the last use.
+- If the total comes to zero, the order skips Paystack.
+
+## WhatsApp
+
+- Product pages have **Share on WhatsApp**. The cart has **Order on WhatsApp**, which opens a chat with the items and
+  total filled in, if the shop has a WhatsApp number. Owners can turn it off in Settings.
+- Those chats are not orders: nothing is saved, no stock is held and there is no commission.
+
+## Sales page
+
+- **Free** shows the last 7 days. **Pro** adds 30 days, 3 months and 12 months, best sellers and top customers. The
+  limit is applied on the server.
+- Each period is compared with the one before, up to the same point in time.
 
 ## Payments (Paystack)
 
@@ -283,7 +311,7 @@ drizzle/                    generated SQL migrations
 
 - Owners invite helpers by email on the **Staff** page. The link works for 7 days, once, and only for that email
   address. We store only a hash of it, so it is shown once (and emailed if Resend is set up).
-- Helpers can use orders, bookings and products. Design, settings, payouts, staff and plan are for the owner
+- Helpers can use orders, bookings and products. Design, sales, discounts, settings, payouts, staff and plan are for the owner
   (`requireOwner()`). Access is checked on every request, so removing someone works at once.
 
 ## Admin area

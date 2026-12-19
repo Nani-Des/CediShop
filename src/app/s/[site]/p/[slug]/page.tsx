@@ -9,6 +9,7 @@ import { getCategories, getProduct, getRelatedProducts, getShop, type Shop } fro
 import type { Product } from "@/db/schema";
 import { DEFAULT_DURATION, durationLabel, whereText } from "@/lib/booking";
 import { imageUrl } from "@/lib/images";
+import { formatMoney } from "@/lib/money";
 import { shopBaseUrl } from "@/lib/platform";
 
 export async function generateMetadata({ params }: PageProps<"/s/[site]/p/[slug]">): Promise<Metadata> {
@@ -119,6 +120,16 @@ async function ProductDetails({ params }: Pick<PageProps<"/s/[site]/p/[slug]">, 
               )}
             </>
           )}
+          <p className="text-sm">
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`${product.name} from ${shop.name} (${formatMoney(product.priceMinor)}): ${shopBaseUrl(shop)}/p/${product.slug}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-store-primary underline"
+            >
+              Share on WhatsApp
+            </a>
+          </p>
         </div>
       </div>
 
