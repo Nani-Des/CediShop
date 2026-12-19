@@ -108,6 +108,23 @@ ${e(place)}${o.notes ? `<br>Note: ${e(o.notes)}` : ""}</p>
   return { subject, text: lines.join("\n"), html };
 }
 
+/** News about the shop itself (plan, suspension) rather than an order. */
+export function merchantNotice(shopName: string, n: { subject: string; body: string; url: string; button: string }) {
+  const e = escapeHtml;
+  return {
+    sms: toGsm(`CediShop: ${n.body} ${n.url}`),
+    email: {
+      subject: n.subject,
+      text: `${n.body}\n\n${n.button}: ${n.url}`,
+      html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:0 auto;color:#0f172a">
+<h2 style="font-size:18px;margin:16px 0 8px">${e(shopName)}</h2>
+<p>${e(n.body)}</p>
+<p><a href="${e(n.url)}" style="display:inline-block;background:#059669;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">${e(n.button)}</a></p>
+</div>`,
+    },
+  };
+}
+
 // ─── To the customer ────────────────────────────────────────────────────────
 
 export function customerReceivedSms(shopName: string, o: MessageOrder, receiptUrl: string) {

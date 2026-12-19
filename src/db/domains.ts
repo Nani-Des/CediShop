@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
+import { currentPlanSql } from "@/db/plan-sql";
 import { shopDomains, tenants } from "@/db/schema";
 import {
   healthAfterCheck,
@@ -168,13 +169,29 @@ export async function disconnectDomain(tenantId: string): Promise<{ domain: stri
   return { domain: row.domain };
 }
 
+/**
+ * Pro has ended: the shop goes back to its CediShop address. The set-up is kept,
+ * so renewing brings the domain back. Returns the domain if it was live.
+ */
+export async function pauseDomain(tenantId: string): Promise<string | null> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(shopDomains)
+      .set({ liveAt: null, failingSince: null, problem: null })
+      .where(and(eq(shopDomains.tenantId, tenantId), isNotNull(shopDomains.liveAt)))
+      .returning({ domain: shopDomains.domain });
+    if (row) await tx.update(tenants).set({ customDomain: null }).where(eq(tenants.id, tenantId));
+    return row?.domain ?? null;
+  });
+}
+
 /** Domains to re-check, least recently checked first (cron job). */
 export async function listDomainsToCheck(limit = 100) {
   return db
     .select({ tenantId: shopDomains.tenantId, domain: shopDomains.domain })
     .from(shopDomains)
     .innerJoin(tenants, eq(tenants.id, shopDomains.tenantId))
-    .where(eq(tenants.plan, "pro"))
+    .where(sql`(${currentPlanSql}) = 'pro'`)
     .orderBy(asc(shopDomains.checkedAt))
     .limit(limit);
 }

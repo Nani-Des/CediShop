@@ -7,7 +7,7 @@ import { requireOwner } from "@/lib/auth/dal";
 import type { FormState } from "@/lib/validation";
 import { domainsConfigured } from "@/lib/vercel";
 
-const PRO_ONLY = "Using your own domain is part of the Pro plan.";
+const PRO_ONLY = "Using your own domain is part of the Pro plan. See Plan in the menu.";
 const NOT_ON = "Custom domains aren't switched on for CediShop yet.";
 const UNREACHABLE = "We couldn't check the domain just now. Please try again in a minute.";
 

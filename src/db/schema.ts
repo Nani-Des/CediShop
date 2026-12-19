@@ -37,6 +37,7 @@ const timestamps = {
 
 export const tenantStatus = pgEnum("tenant_status", ["pending", "active", "suspended"]);
 export const tenantPlan = pgEnum("tenant_plan", ["free", "pro"]);
+export const planPeriod = pgEnum("plan_period", ["month", "year"]);
 export const memberRole = pgEnum("member_role", ["owner", "staff"]);
 export const productType = pgEnum("product_type", ["good", "service"]);
 export const orderStatus = pgEnum("order_status", [
@@ -68,7 +69,14 @@ export const tenants = pgTable("tenants", {
   /** Merchant-owned domain, e.g. `kofibakes.com`. Set only while it works; see `shop_domains`. */
   customDomain: text("custom_domain").unique(),
   status: tenantStatus("status").notNull().default("active"),
+  /** Shown to the merchant while an admin has the shop suspended. */
+  suspendedReason: text("suspended_reason"),
+  /** As bought or given. It isn't reset when the time runs out: read it through `currentPlan()` / `currentPlanSql`. */
   plan: tenantPlan("plan").notNull().default("free"),
+  /** When Pro ends; null on Pro means no end date. */
+  planEndsAt: timestamp("plan_ends_at", { withTimezone: true }),
+  /** The last plan reminder sent, as "<stage>:<end date>", so each goes out once. */
+  planNotice: text("plan_notice"),
   contactPhone: text("contact_phone"),
   contactEmail: text("contact_email"),
   whatsapp: text("whatsapp"),
@@ -146,6 +154,8 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name"),
   phone: text("phone"),
+  /** May open admin.cedishop.com. Only `npm run admin` changes this. */
+  isAdmin: boolean("is_admin").notNull().default(false),
   ...timestamps,
 }).enableRLS();
 
@@ -345,6 +355,61 @@ export const notifications = pgTable(
     createdAt: timestamps.createdAt,
   },
   (t) => [index().on(t.orderId), index().on(t.tenantId, t.createdAt)],
+).enableRLS();
+
+/** A merchant paying CediShop for Pro. `paidAt` is set once Paystack confirms it. */
+export const planPayments = pgTable(
+  "plan_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    period: planPeriod("period").notNull(),
+    amountMinor: integer("amount_minor").notNull(),
+    reference: text("reference").notNull().unique(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** The time this payment bought. */
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [index().on(t.tenantId)],
+).enableRLS();
+
+export const staffInvites = pgTable(
+  "staff_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    /** Lowercase. Only this address can accept. */
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [uniqueIndex().on(t.tenantId, t.email)],
+).enableRLS();
+
+/** What admins did to a shop, and who. */
+export const adminEvents = pgTable(
+  "admin_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    adminId: uuid("admin_id").references(() => users.id, { onDelete: "set null" }),
+    /** suspended | restored | plan */
+    action: text("action").notNull(),
+    note: text("note"),
+    createdAt: timestamps.createdAt,
+  },
+  (t) => [index().on(t.tenantId)],
 ).enableRLS();
 
 export type Tenant = typeof tenants.$inferSelect;

@@ -92,32 +92,35 @@ async function DashboardHome({ searchParams }: Pick<PageProps<"/app">, "searchPa
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h2 className="font-semibold">Getting started</h2>
-        <ul className="mt-4 space-y-3">
-          {steps.map((s) => (
-            <li key={s.label} className="flex items-center gap-3">
-              <span
-                className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs ${
-                  s.done ? "bg-emerald-600 text-white" : "border-2 border-slate-300"
-                }`}
-              >
-                {s.done && "✓"}
-              </span>
-              {!s.done && "href" in s && s.href ? (
-                <Link href={s.href} className="font-medium text-emerald-700 hover:underline">
-                  {s.label} →
-                </Link>
-              ) : (
-                <span className={s.done ? "text-slate-400 line-through" : ""}>{s.label}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-        <Link href="/settings" className="mt-6 inline-block text-sm font-medium text-emerald-700 hover:underline">
-          Edit shop details & look →
-        </Link>
-      </section>
+      {/* Setting up the shop is the owner's job; helpers can't open these pages. */}
+      {shop.role === "owner" && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6">
+          <h2 className="font-semibold">Getting started</h2>
+          <ul className="mt-4 space-y-3">
+            {steps.map((s) => (
+              <li key={s.label} className="flex items-center gap-3">
+                <span
+                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs ${
+                    s.done ? "bg-emerald-600 text-white" : "border-2 border-slate-300"
+                  }`}
+                >
+                  {s.done && "✓"}
+                </span>
+                {!s.done && "href" in s && s.href ? (
+                  <Link href={s.href} className="font-medium text-emerald-700 hover:underline">
+                    {s.label} →
+                  </Link>
+                ) : (
+                  <span className={s.done ? "text-slate-400 line-through" : ""}>{s.label}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <Link href="/settings" className="mt-6 inline-block text-sm font-medium text-emerald-700 hover:underline">
+            Edit shop details & look →
+          </Link>
+        </section>
+      )}
     </div>
   );
 }

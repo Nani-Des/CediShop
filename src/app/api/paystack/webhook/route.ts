@@ -2,8 +2,10 @@ import { revalidateTag } from "next/cache";
 import { after } from "next/server";
 import { notifyNewOrder } from "@/db/notify";
 import { confirmPayment } from "@/db/payments";
+import { confirmPlanPayment } from "@/db/plans";
 import { tenantTag } from "@/db/queries/storefront";
 import { verifyWebhookSignature } from "@/lib/paystack";
+import { isPlanReference } from "@/lib/plans";
 
 /**
  * Paystack → CediShop payment notifications. Set this URL in the Paystack
@@ -26,7 +28,10 @@ export async function POST(request: Request) {
     return new Response("Bad JSON", { status: 400 });
   }
 
-  if (event.event === "charge.success" && typeof event.data?.reference === "string") {
+  if (event.event === "charge.success" && typeof event.data?.reference === "string" && isPlanReference(event.data.reference)) {
+    const result = await confirmPlanPayment(event.data.reference);
+    if (result.status === "paid" && result.newlyPaid) revalidateTag(tenantTag(result.tenantId), { expire: 0 });
+  } else if (event.event === "charge.success" && typeof event.data?.reference === "string") {
     // Throws if Paystack can't be reached → 500, and Paystack retries later.
     const result = await confirmPayment(event.data.reference);
     // A late payment brought a cancelled order back and took its stock again.

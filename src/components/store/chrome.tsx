@@ -74,7 +74,7 @@ export function StoreFooter({ shop }: { shop: Shop }) {
         </div>
         <div className="text-store-muted sm:text-right">
           <p>© {shop.name}</p>
-          {/* Free plan shows platform branding; Pro removes it (Module 10). */}
+          {/* Free plan shows platform branding; Pro removes it. */}
           {shop.plan === "free" && (
             <a href={`${PROTOCOL}://${ROOT_DOMAIN}`} className="mt-1 inline-block text-xs hover:underline">
               Powered by CediShop

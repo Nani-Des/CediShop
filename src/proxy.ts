@@ -5,6 +5,8 @@ import { copyCookies, withSupabaseSession } from "@/lib/supabase/proxy";
 
 /** Dashboard pages reachable without being logged in. */
 const PUBLIC_APP_PATHS = new Set(["/login", "/signup", "/forgot-password", "/check-email", "/auth/callback"]);
+/** The staff invite page asks visitors to log in itself, so they know why. */
+const isPublicAppPath = (path: string) => PUBLIC_APP_PATHS.has(path) || path.startsWith("/invite/");
 /** Pages a logged-in merchant has no reason to see. */
 const GUEST_ONLY_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
 
@@ -46,7 +48,7 @@ export async function proxy(request: NextRequest) {
       const { response, userId } = await withSupabaseSession(request, () =>
         NextResponse.rewrite(dest, { request: { headers: request.headers } }),
       );
-      if (!userId && !PUBLIC_APP_PATHS.has(path)) {
+      if (!userId && !isPublicAppPath(path)) {
         return copyCookies(response, NextResponse.redirect(new URL("/login", url)));
       }
       if (userId && GUEST_ONLY_PATHS.has(path)) {
@@ -54,8 +56,16 @@ export async function proxy(request: NextRequest) {
       }
       return response;
     }
-    case "admin":
-      return NextResponse.rewrite(new URL(`/admin${path === "/" ? "" : path}${url.search}`, url));
+    case "admin": {
+      // Its own login, separate from the dashboard's: cookies stay on the admin host.
+      // Who counts as an admin is checked by requireAdmin() on every page and action.
+      const dest = new URL(`/admin${path === "/" ? "" : path}${url.search}`, url);
+      const { response, userId } = await withSupabaseSession(request, () =>
+        NextResponse.rewrite(dest, { request: { headers: request.headers } }),
+      );
+      if (!userId && path !== "/login") return copyCookies(response, NextResponse.redirect(new URL("/login", url)));
+      return response;
+    }
     case "store": {
       // A shop with its own domain: send visitors there from the CediShop address.
       // Only whole pages. A form or in-page navigation already under way finishes

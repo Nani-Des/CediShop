@@ -8,7 +8,8 @@ import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { tenantTag } from "@/db/queries/storefront";
 import { memberships, tenants, tenantThemes } from "@/db/schema";
-import { requireOwner, requireUser, setActiveShop } from "@/lib/auth/dal";
+import { getMerchantShops, requireOwner, requireUser, setActiveShop } from "@/lib/auth/dal";
+import { takeNextPath } from "@/lib/auth/next-path";
 import { appUrl, isValidSlug } from "@/lib/platform";
 import { isOAuthProviderEnabled } from "@/lib/supabase/providers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -59,7 +60,7 @@ export async function signup(_prev: FormState, formData: FormData): Promise<Form
   }
 
   // "Confirm email" off → logged in immediately. On → they must click the email link first.
-  if (data.session) redirect("/new-shop");
+  if (data.session) redirect((await takeNextPath()) ?? "/new-shop");
   redirect(`/check-email?email=${encodeURIComponent(email)}`);
 }
 
@@ -77,7 +78,7 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
     if (error.code === "invalid_credentials") return { error: "Wrong email or password.", values };
     return { error: error.message, values };
   }
-  redirect("/");
+  redirect((await takeNextPath()) ?? "/");
 }
 
 /**
@@ -155,6 +156,12 @@ export async function createShop(_prev: FormState, formData: FormData): Promise<
   const values = formValues(formData);
   const parsed = newShopSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+
+  // Otherwise a suspended merchant could carry on under a new name.
+  const mine = await getMerchantShops(user.id);
+  if (mine.some((s) => s.role === "owner" && s.status === "suspended")) {
+    return { error: "One of your shops is suspended, so you can't open another one. Please contact CediShop.", values };
+  }
 
   const { palette, primaryColor, font, ...shop } = parsed.data;
   let tenantId: string;

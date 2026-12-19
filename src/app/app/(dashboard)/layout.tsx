@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { logout, switchShop } from "@/app/app/actions";
 import { NavLinks, NavLinksFallback } from "@/components/dashboard/nav";
+import { ShopNotices } from "@/components/dashboard/shop-notices";
 import { requireShop } from "@/lib/auth/dal";
 import { shopBaseUrl } from "@/lib/platform";
 
@@ -17,7 +18,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <ShopSwitcher />
           </Suspense>
           <Suspense fallback={<NavLinksFallback />}>
-            <NavLinks />
+            <Nav />
           </Suspense>
           <div className="mt-auto">
             <Suspense fallback={null}>
@@ -27,10 +28,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <main className="min-w-0 flex-1">
+        <Suspense fallback={null}>
+          <ShopNotices />
+        </Suspense>
         <Suspense fallback={<div className="m-8 h-64 animate-pulse rounded-2xl bg-slate-100" />}>{children}</Suspense>
       </main>
     </div>
   );
+}
+
+async function Nav() {
+  const { shop } = await requireShop();
+  return <NavLinks isOwner={shop.role === "owner"} />;
 }
 
 async function ShopSwitcher() {

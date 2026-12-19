@@ -128,6 +128,28 @@ export function initializeTransaction(input: {
   });
 }
 
+/** A payment to CediShop itself (a plan), not split with any shop. */
+export function initializePlatformCharge(input: {
+  email: string;
+  amountMinor: number;
+  reference: string;
+  callbackUrl: string;
+  metadata: Record<string, unknown>;
+}) {
+  return call<{ authorization_url: string }>("/transaction/initialize", {
+    method: "POST",
+    body: {
+      email: input.email,
+      amount: input.amountMinor,
+      currency: "GHS",
+      reference: input.reference,
+      callback_url: input.callbackUrl,
+      channels: ["mobile_money", "card"],
+      metadata: input.metadata,
+    },
+  });
+}
+
 export type VerifiedTransaction = {
   status: string; // "success" | "failed" | "abandoned" | "ongoing" | "pending" | "reversed" …
   reference: string;

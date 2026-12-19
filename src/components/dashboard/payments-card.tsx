@@ -1,5 +1,6 @@
 import { commissionPercent, DEFAULT_PAYMENT_OPTIONS, PAYSTACK_FEE_ESTIMATE_BPS, type PaymentOptions, type PayoutAccount, type Plan } from "@/lib/payments";
 import { listPayoutProviders, paystackConfigured, type PayoutProvider } from "@/lib/paystack";
+import Link from "next/link";
 import { PaymentsSettings } from "./payments-form";
 
 /** Settings → Payments: payout account (Paystack subaccount) + what checkout offers. */
@@ -38,7 +39,7 @@ export async function PaymentsCard({
         onlineAvailable={configured}
       />
       <p className="text-xs text-slate-500">
-        CediShop&apos;s fee is {commissionPercent(shop.plan)}% of item sales ({shop.plan === "pro" ? "Pro" : "Free"} plan) — never of delivery fees.
+        CediShop&apos;s fee is {commissionPercent(shop.plan)}% of item sales (<Link href="/plan" className="underline">{shop.plan === "pro" ? "Pro" : "Free"} plan</Link>) — never of delivery fees.
         Paystack&apos;s own fee (about {PAYSTACK_FEE_ESTIMATE_BPS / 100}%) also comes from your share. Paystack pays out to your account,
         usually the next working day.
       </p>

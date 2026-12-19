@@ -4,19 +4,21 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
-const LINKS: { href: string; label: string; icon: string; soon?: string }[] = [
+const LINKS: { href: string; label: string; icon: string; soon?: string; ownerOnly?: boolean }[] = [
   { href: "/", label: "Home", icon: "🏠" },
   { href: "/products", label: "Products", icon: "📦" },
-  { href: "/design", label: "Design", icon: "🎨" },
+  { href: "/design", label: "Design", icon: "🎨", ownerOnly: true },
   { href: "/orders", label: "Orders", icon: "🧾" },
   { href: "/bookings", label: "Bookings", icon: "📅" },
-  { href: "/settings", label: "Settings", icon: "⚙️" },
+  { href: "/settings", label: "Settings", icon: "⚙️", ownerOnly: true },
+  { href: "/staff", label: "Staff", icon: "👥", ownerOnly: true },
+  { href: "/plan", label: "Plan", icon: "⭐", ownerOnly: true },
 ];
 
-export function NavLinks() {
+export function NavLinks({ isOwner }: { isOwner: boolean }) {
   // Normalise in case the internal (rewritten) path is reported.
   const pathname = usePathname().replace(/^\/app(?=\/|$)/, "") || "/";
-  return <NavList pathname={pathname} />;
+  return <NavList pathname={pathname} isOwner={isOwner} />;
 }
 
 /**
@@ -24,13 +26,13 @@ export function NavLinks() {
  * dynamic routes (/products/[id]) the current path is only known at request time.
  */
 export function NavLinksFallback() {
-  return <NavList pathname={null} />;
+  return <NavList pathname={null} isOwner={false} />;
 }
 
-function NavList({ pathname }: { pathname: string | null }) {
+function NavList({ pathname, isOwner }: { pathname: string | null; isOwner: boolean }) {
   return (
     <nav className="space-y-1">
-      {LINKS.map((l) => {
+      {LINKS.filter((l) => isOwner || !l.ownerOnly).map((l) => {
         const active = pathname !== null && (l.href === "/" ? pathname === "/" : pathname.startsWith(l.href));
         if (l.soon) {
           return (

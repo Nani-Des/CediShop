@@ -16,8 +16,8 @@ Modules are built in order: each one depends only on those before it.
 | 7 | **Order management & notifications** | Order status workflow in dashboard, SMS (Arkesel/mNotify/Hubtel) + email (Resend) alerts | ✅ Done |
 | 8 | **Services & bookings** | Service products with time slots / booking requests (barbers, tutors, photographers) | ✅ Done |
 | 9 | **Custom domains** | Merchants connect `theirshop.com` via Vercel Domains API, verification UI | ✅ Done |
-| 10 | **Super admin & plans** | `admin.cedishop.com`: approve/suspend shops, plans (Free/Pro), platform metrics | ⏳ Next |
-| 11 | **Growth features** | Discount codes, delivery zones, WhatsApp order sharing, shop analytics | |
+| 10 | **Super admin & plans** | `admin.cedishop.com`: suspend shops, give plans, platform metrics; paying for Pro; staff invites | ✅ Done |
+| 11 | **Growth features** | Discount codes, delivery zones, WhatsApp order sharing, shop analytics | ⏳ Next |
 | 12 | **Hardening & launch** | Postgres Row Level Security, tenant-isolation tests, rate limiting, Sentry, production deploy | |
 
 ## Deferred from Module 2
@@ -25,7 +25,7 @@ Modules are built in order: each one depends only on those before it.
 - Phone/SMS one-time-code login → after Module 7, once SMS is proven (Supabase "Send SMS" hook → Arkesel)
 - Custom SMTP (Resend) for auth emails → before launch
 - ~~Logo upload → Module 3~~ ✅
-- Inviting staff members → Module 10
+- ~~Inviting staff members → Module 10~~ ✅
 
 ## Deferred from Module 3
 
@@ -52,7 +52,7 @@ Modules are built in order: each one depends only on those before it.
 
 - Refunds (Paystack refund API from the order page) → Module 7, with order status changes
 - Scheduling `/api/cron/expire-orders` every 10 minutes (`vercel.json` crons) → Module 12 deploy
-- Plan upgrades (Free → Pro, 5% → 2%) → Module 10; the rates already follow `tenants.plan`
+- ~~Plan upgrades (Free → Pro, 5% → 2%) → Module 10~~ ✅
 - Payout history / settlement reports in the dashboard → Module 11 analytics
 - A real run against Paystack **test mode** once keys exist (built and tested against a local stand-in API)
 
@@ -61,7 +61,7 @@ Modules are built in order: each one depends only on those before it.
 - Retrying failed SMS/email (alerts are sent once, best-effort, after the response; every attempt is
   logged on the order) → a background job in Module 12
 - Customer email copies of updates → if shops ask (customers rarely give an email)
-- Merchant settings to turn individual alerts on/off, and SMS cost tracking per shop → Module 10 (plans)
+- Merchant settings to turn individual alerts on/off, and SMS cost tracking per shop → if shops ask
 - Phone OTP login → see Module 2 above
 - A real run with Arkesel and Resend keys (built and tested against local stand-ins)
 
@@ -75,13 +75,23 @@ Modules are built in order: each one depends only on those before it.
 
 ## Deferred from Module 9
 
-- What happens to a connected domain when a shop drops from Pro to Free → Module 10 (plans).
-  Until then it stays live, but is no longer re-checked
+- ~~What happens to a connected domain when a shop drops from Pro to Free → Module 10~~ ✅
 - Scheduling `/api/cron/check-domains` every hour → Module 12, with the expire-orders cron
 - Telling the merchant by SMS/email when their domain goes live or stops working
   (for now Settings shows it) → Module 12
 - Buying a domain through CediShop → if shops ask
 - A real run against Vercel (built and tested against a local stand-in)
+
+## Deferred from Module 10
+
+- Scheduling `/api/cron/plans` daily → Module 12, with the other cron jobs. Until then nobody gets reminders
+  and a lapsed shop's own domain stays on (the commission does go back to 5% by itself)
+- Two-step login for admins, and rate limiting of admin logins → Module 12
+- Google sign-in on the admin site (password only for now)
+- Helpers beyond the Free limit keep their access when Pro ends; the owner just can't add more
+- Charging for renewals automatically → if merchants ask (Mobile Money has to be approved each time anyway)
+- Refunding a Pro payment: do it in the Paystack dashboard, then change the plan in the admin area
+- Deleting shops and viewing the dashboard as a merchant → if support needs it
 
 ## Key conventions
 

@@ -6,6 +6,7 @@ import { DEFAULT_BOOKING } from "@/lib/booking";
 import { DEFAULT_FULFILLMENT } from "@/lib/fulfillment";
 import { DEFAULT_PAYMENT_OPTIONS } from "@/lib/payments";
 import { categories, products, tenants, tenantThemes } from "@/db/schema";
+import { currentPlan } from "@/lib/plans";
 import { DEFAULT_COLORS, DEFAULT_SECTIONS, isTemplate, type TemplateName } from "@/lib/theme";
 
 /**
@@ -44,7 +45,7 @@ export async function getShop(site: string) {
     name: tenant.name,
     tagline: tenant.tagline,
     description: tenant.description,
-    plan: tenant.plan,
+    plan: currentPlan(tenant.plan, tenant.planEndsAt),
     contactPhone: tenant.contactPhone,
     whatsapp: tenant.whatsapp,
     location: tenant.location,

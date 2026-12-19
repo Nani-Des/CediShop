@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
+import { currentPlanSql } from "@/db/plan-sql";
 import { memberships, tenants, tenantThemes, users } from "@/db/schema";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -29,13 +30,13 @@ export const getCurrentUser = cache(async () => {
   if (error || !userId) return null;
 
   const [profile] = await db
-    .select({ id: users.id, email: users.email, name: users.name, phone: users.phone })
+    .select({ id: users.id, email: users.email, name: users.name, phone: users.phone, isAdmin: users.isAdmin })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
 
   // The signup trigger creates the profile; fall back to the token if it's missing.
-  return profile ?? { id: userId, email: String(data.claims.email ?? ""), name: null, phone: null };
+  return profile ?? { id: userId, email: String(data.claims.email ?? ""), name: null, phone: null, isAdmin: false };
 });
 
 export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
@@ -66,7 +67,12 @@ export const getMerchantShops = cache(async (userId: string) => {
       paystackSubaccountCode: tenants.paystackSubaccountCode,
       contactEmail: tenants.contactEmail,
       status: tenants.status,
-      plan: tenants.plan,
+      suspendedReason: tenants.suspendedReason,
+      /** The plan the shop is really on (see lib/plans.ts). */
+      plan: currentPlanSql,
+      /** The plan as stored, only for telling the merchant about its end date. */
+      storedPlan: tenants.plan,
+      planEndsAt: tenants.planEndsAt,
       role: memberships.role,
       theme: {
         palette: tenantThemes.palette,
@@ -99,6 +105,13 @@ export const requireShop = cache(async () => {
   // The cookie is only a preference: it must match a shop this user belongs to.
   const shop = shops.find((s) => s.id === activeId) ?? shops[0];
   return { user, shop, shops };
+});
+
+/** Every admin page and action starts here. Reads the database each time, so revoking takes effect at once. */
+export const requireAdmin = cache(async () => {
+  const user = await requireUser();
+  if (!user.isAdmin) redirect("/login?error=not-admin");
+  return user;
 });
 
 /** For actions that only the shop owner may perform (settings, payouts, staff). */

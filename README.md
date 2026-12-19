@@ -74,30 +74,37 @@ src/
     api/paystack/webhook/   Paystack payment notifications (signed)
     api/cron/expire-orders/ cancels unpaid online orders, releases their stock
     api/cron/check-domains/ re-checks shops' own domains: puts them live, or back if they lapse
+    api/cron/plans/         reminds merchants when Pro ends, takes lapsed shops back to Free
     app/                    merchant dashboard (app.cedishop.com)
       (auth)/               login, signup, forgot/reset password, check-email
       auth/callback/        landing route for Supabase email links
       new-shop/             create-a-shop wizard
       (dashboard)/          home, products (+ categories), orders, bookings,
-                            design, settings
+                            design, settings, staff, plan
       actions.ts            Server Actions: auth + shop create/update
       catalog-actions.ts    Server Actions: products, categories, uploads, logo
       payment-actions.ts    Server Actions: payout account, payment options
       domain-actions.ts     Server Actions: connect, check, disconnect a shop's own domain
+      plan-actions.ts       Server Action: pay for Pro (plan-return/ is where Paystack sends them back)
+      staff-actions.ts      Server Actions: invite, accept, remove helpers
+      invite/[token]/       where an invited helper joins a shop
       order-actions.ts      Server Action: move an order along (accept, ready, complete, cancel)
-    admin/                  super admin         (Module 10)
+    admin/                  super admin (admin.cedishop.com): overview, shops, suspend, plans
   components/store/         storefront UI (sections.tsx = homepage sections & heroes)
   db/schema.ts              all tables (every business table has tenant_id)
   db/queries/               tenant-scoped data access
   db/orders.ts              placeOrder: the checkout transaction
   db/bookings.ts            free times, placeBooking, the merchant's agenda
   db/payments.ts            start/confirm Paystack payments, expire unpaid orders
+  db/plans.ts               Pro payments, reminders
+  db/staff.ts               helpers and invites
+  db/admin.ts               the only queries that read across shops (admin area)
   db/domains.ts             connecting a shop's own domain, health checks
   db/domain-redirects.ts    which domain a CediShop address forwards to (used by the proxy)
   db/notify.ts              order alerts (SMS + email), each attempt logged
   lib/platform.ts           root domain, reserved subdomains, host parsing
   lib/theme.ts              palettes, fonts, CSS variable mapping
-  lib/auth/dal.ts           requireUser / requireShop / requireOwner
+  lib/auth/dal.ts           requireUser / requireShop / requireOwner / requireAdmin
   lib/supabase/             Supabase clients (server, proxy session refresh)
   lib/validation.ts         zod schemas, Ghana phone normalisation
   lib/images.ts             Cloudinary URL resizing + "is this shop's own upload?" check
@@ -107,11 +114,12 @@ src/
   lib/payments.ts           commission, payment choices, references (pure rules)
   lib/paystack.ts           Paystack API client + webhook signature check
   lib/domains.ts            reading a domain name, DNS record names (pure rules)
+  lib/plans.ts              prices, limits, when Pro ends (pure rules)
   lib/vercel.ts             Vercel domain API, DNS lookup
   lib/order-status.ts       order workflow: allowed steps, labels
   lib/messages.ts           SMS/email wording (GSM-7 safe)
   lib/sms.ts, lib/email.ts  Arkesel and Resend clients
-scripts/                    migrate, seed, test runner
+scripts/                    migrate, seed, admin (who may open the admin area), test runner
 drizzle/                    generated SQL migrations
 ```
 
@@ -257,6 +265,34 @@ drizzle/                    generated SQL migrations
   CediShop address. If Vercel can't be reached, nothing changes.
 - Needs `VERCEL_API_TOKEN` and `VERCEL_PROJECT_ID` (and `VERCEL_TEAM_ID` for a team project). Without
   them, Settings says domains aren't switched on.
+
+## Plans
+
+- **Free**: 5% commission, 1 helper. **Pro**: GHS 50 a month or GHS 500 a year, 2% commission, own domain,
+  10 helpers, no "Powered by CediShop". Prices and limits are in `lib/plans.ts`, commission in `lib/payments.ts`.
+- The owner pays on the **Plan** page through Paystack. The money goes to CediShop only (no subaccount).
+  Nothing renews automatically; paying again adds time after the current end date.
+- As with orders, a payment counts only once we have verified it with Paystack. The return page and the webhook
+  both do this and the time is added once. References start with `csplan-`.
+- Pro keeps working for **7 days** after it ends. Then the shop is on Free: its own domain is paused
+  (the set-up is kept, so renewing brings it back).
+- `tenants.plan` stays `pro` after the end date. **Never read it directly**: use `currentPlan()` or `currentPlanSql`.
+- `/api/cron/plans` (daily) sends SMS and email 7 days before the end, at the end, and after the 7 extra days.
+
+## Staff
+
+- Owners invite helpers by email on the **Staff** page. The link works for 7 days, once, and only for that email
+  address. We store only a hash of it, so it is shown once (and emailed if Resend is set up).
+- Helpers can use orders, bookings and products. Design, settings, payouts, staff and plan are for the owner
+  (`requireOwner()`). Access is checked on every request, so removing someone works at once.
+
+## Admin area
+
+- `admin.<root domain>` (locally http://admin.localhost:3000) has its own login. Make someone an admin with
+  `npm run admin -- grant you@example.com`; they need a CediShop account with a password. There's also `list` and `revoke`.
+- Admins see platform figures, search shops, give or end Pro, and suspend or reopen a shop. Suspending closes the
+  storefront at once and tells the merchant why; they can still log in and see their orders.
+- Every change is recorded in `admin_events` with who made it.
 
 ## Database
 

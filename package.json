@@ -12,6 +12,7 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "db:studio": "drizzle-kit studio",
+    "admin": "tsx scripts/admin.ts",
     "test": "node scripts/test.mjs"
   },
   "dependencies": {

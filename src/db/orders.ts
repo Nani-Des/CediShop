@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { currentPlanSql } from "@/db/plan-sql";
 import { bookings, customers, notifications, orderEvents, orderItems, orders, products, tenants, users } from "@/db/schema";
 import { releaseExpiredOrders } from "@/db/payments";
 import { availableMethods } from "@/lib/fulfillment";
@@ -38,7 +39,7 @@ export async function openOrder(tx: Tx, tenantId: string, payment: PaymentChoice
       number: sql<number>`${tenants.nextOrderNumber} - 1`,
       fulfillment: tenants.fulfillment,
       payments: tenants.payments,
-      plan: tenants.plan,
+      plan: currentPlanSql,
       subaccount: tenants.paystackSubaccountCode,
       booking: tenants.booking,
     });

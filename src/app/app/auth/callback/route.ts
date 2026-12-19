@@ -1,5 +1,6 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { takeNextPath } from "@/lib/auth/next-path";
 import { appUrl, safeNextPath } from "@/lib/platform";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -30,5 +31,8 @@ export async function GET(request: NextRequest) {
     ok = !(await supabase.auth.verifyOtp({ token_hash: tokenHash, type })).error;
   }
 
-  return NextResponse.redirect(ok ? appUrl(next) : appUrl("/login?error=link"));
+  if (!ok) return NextResponse.redirect(appUrl("/login?error=link"));
+  // Came from a staff invite: go back to it. A password reset must finish first.
+  const remembered = next === "/reset-password" ? null : await takeNextPath();
+  return NextResponse.redirect(appUrl(remembered ?? next));
 }

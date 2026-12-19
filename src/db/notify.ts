@@ -7,10 +7,12 @@ import {
   customerStatusSms,
   merchantNewOrderEmail,
   merchantNewOrderSms,
+  merchantNotice,
   smsRecipient,
   type MessageOrder,
 } from "@/lib/messages";
 import { formatWhen, whereText } from "@/lib/booking";
+import { formatDate, graceEnd } from "@/lib/plans";
 import type { OrderStatus } from "@/lib/order-status";
 import { appUrl, shopBaseUrl } from "@/lib/platform";
 import { sendSms, smsConfigured } from "@/lib/sms";
@@ -75,7 +77,8 @@ async function merchantEmail(tenantId: string, contactEmail: string | null) {
   return owner?.email ?? null;
 }
 
-type Log = { tenantId: string; orderId: string; template: string };
+/** orderId is left out for news about the shop itself. */
+type Log = { tenantId: string; orderId?: string; template: string };
 
 async function record(log: Log & { channel: "sms" | "email"; recipient: string; status: "sent" | "failed" | "skipped"; providerRef?: string | null; error?: string }) {
   try {
@@ -131,6 +134,57 @@ export async function notifyNewOrder(orderId: string) {
   } catch (err) {
     console.error(`[notify] new order ${orderId}`, err);
   }
+}
+
+async function notifyMerchant(tenantId: string, template: string, build: (shopName: string) => Parameters<typeof merchantNotice>[1]) {
+  try {
+    const [shop] = await db
+      .select({ name: tenants.name, contactPhone: tenants.contactPhone, contactEmail: tenants.contactEmail })
+      .from(tenants)
+      .where(eq(tenants.id, tenantId));
+    if (!shop) return;
+    const content = merchantNotice(shop.name, build(shop.name));
+    await Promise.all([
+      sms({ tenantId, template }, shop.contactPhone, content.sms),
+      email({ tenantId, template }, await merchantEmail(tenantId, shop.contactEmail), content.email),
+    ]);
+  } catch (err) {
+    console.error(`[notify] ${template} for ${tenantId}`, err);
+  }
+}
+
+/** Pro is about to end, has ended, or the grace week after it is over. */
+export function notifyPlan(tenantId: string, stage: "ending" | "grace" | "lapsed", endsAt: Date) {
+  return notifyMerchant(tenantId, `plan_${stage}`, (shop) => ({
+    subject: stage === "ending" ? "Your Pro plan ends soon" : stage === "grace" ? "Your Pro plan has ended" : "Your shop is now on the Free plan",
+    body:
+      stage === "ending"
+        ? `Pro for ${shop} ends on ${formatDate(endsAt)}. Renew to keep the lower commission and your own domain.`
+        : stage === "grace"
+          ? `Pro for ${shop} has ended. Everything keeps working until ${formatDate(graceEnd(endsAt))}. Renew before then to keep it.`
+          : `${shop} is now on the Free plan. Your shop stays open on its CediShop address. Renew any time to get Pro back.`,
+    url: appUrl("/plan"),
+    button: "See your plan",
+  }));
+}
+
+export function notifyStatus(tenantId: string, suspended: boolean, reason: string | null) {
+  return notifyMerchant(tenantId, suspended ? "shop_suspended" : "shop_restored", (shop) => ({
+    subject: suspended ? `${shop} has been suspended` : `${shop} is open again`,
+    body: suspended ? `${shop} has been suspended, so customers can't open it. Reason: ${reason}` : `${shop} is open to customers again.`,
+    url: appUrl("/"),
+    button: "Open your dashboard",
+  }));
+}
+
+export async function notifyStaffInvite(tenantId: string, shopName: string, to: string, url: string) {
+  const { email: content } = merchantNotice(shopName, {
+    subject: `Help run ${shopName} on CediShop`,
+    body: `You've been invited to help manage orders and products for ${shopName}. The invite is valid for 7 days.`,
+    url,
+    button: "Accept the invite",
+  });
+  await email({ tenantId, template: "staff_invite" }, to, content);
 }
 
 /** The merchant moved an order along: tell the customer (when it's worth a text). */
