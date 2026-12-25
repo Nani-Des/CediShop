@@ -1,3 +1,4 @@
+import { reportError } from "@/lib/monitoring/report";
 import { revalidateTag } from "next/cache";
 import { NextResponse, type NextRequest } from "next/server";
 import { confirmPlanPayment } from "@/db/plans";
@@ -14,7 +15,7 @@ export async function GET(request: NextRequest) {
     status = result.status === "unknown" ? "failed" : result.status;
   } catch (err) {
     // Paystack can't be reached right now: the webhook will finish the job.
-    console.error("[plans] confirming on return failed", err);
+    await reportError("plans/return", err);
     status = "pending";
   }
   return NextResponse.redirect(appUrl(`/plan?payment=${status}`));

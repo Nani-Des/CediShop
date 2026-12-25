@@ -10,8 +10,9 @@ import { changeShop } from "@/db/admin";
 import { pauseDomain } from "@/db/domains";
 import { notifyStatus } from "@/db/notify";
 import { siteTag, tenantTag } from "@/db/queries/storefront";
+import { anyOverLimit, clientIp, overLimit, TOO_MANY } from "@/db/rate-limit";
 import { users } from "@/db/schema";
-import { requireAdmin } from "@/lib/auth/dal";
+import { requireAdmin, requireAdminPassword } from "@/lib/auth/dal";
 import { formatDate } from "@/lib/plans";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { formValues, loginSchema, type FormState } from "@/lib/validation";
@@ -20,6 +21,10 @@ export async function adminLogin(_prev: FormState, formData: FormData): Promise<
   const values = formValues(formData, ["password"]);
   const parsed = loginSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { error: "Enter your email and password.", values };
+
+  const { email } = parsed.data;
+  const ip = await clientIp();
+  if (await anyOverLimit(["loginIp", ip], ["loginEmailIp", `${email} ${ip}`], ["loginEmail", email])) return { error: TOO_MANY, values };
 
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
@@ -30,6 +35,41 @@ export async function adminLogin(_prev: FormState, formData: FormData): Promise<
     await supabase.auth.signOut({ scope: "local" });
     return { error: "This account isn't an admin.", values };
   }
+  redirect("/two-step");
+}
+
+export type TwoStepSetupState = { error?: string; qr?: string; secret?: string };
+
+/** First login: makes the secret to put in an authenticator app. It counts once a code from the app is confirmed. */
+export async function startTwoStep(): Promise<TwoStepSetupState> {
+  await requireAdminPassword();
+  const supabase = await createSupabaseServerClient();
+  const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
+  if (listError) return { error: listError.message };
+  // Already set up: only a code gets you in (Supabase refuses a second app here too).
+  if (factors.totp.length) redirect("/two-step");
+  // Left over from a setup that was never finished.
+  for (const f of factors.all) await supabase.auth.mfa.unenroll({ factorId: f.id });
+
+  const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", issuer: "CediShop Admin" });
+  if (error) return { error: error.message };
+  const svg = data.totp.qr_code.replace(/^data:image\/svg\+xml;[^,]*,/, "");
+  return { qr: `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`, secret: data.totp.secret };
+}
+
+/** Checks a code, both to finish the setup and at every later login. */
+export async function confirmTwoStep(_prev: FormState, formData: FormData): Promise<FormState> {
+  const admin = await requireAdminPassword();
+  const code = String(formData.get("code") ?? "").replace(/\s/g, "");
+  if (!/^\d{6}$/.test(code)) return { fieldErrors: { code: ["Type the 6 digits from the app"] } };
+  if (await overLimit("twoStep", admin.id)) return { error: TOO_MANY };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  const factor = factors?.totp[0] ?? factors?.all.find((f) => f.factor_type === "totp");
+  if (!factor) return { error: "Set up your authenticator app first." };
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+  if (error) return { fieldErrors: { code: ["That code isn't right. Use the newest one from the app."] } };
   redirect("/");
 }
 

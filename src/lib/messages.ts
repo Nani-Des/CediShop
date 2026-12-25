@@ -23,6 +23,9 @@ export type MessageOrder = {
   booking?: { when: string; where: string } | null;
 };
 
+/** A finished message: an SMS text or an email. */
+export type MessageContent = { text: string } | { subject: string; html: string; text: string };
+
 export function smsMoney(minor: number) {
   return `GHS ${(minor / 100).toFixed(2)}`;
 }
@@ -141,6 +144,24 @@ export function customerReceivedSms(shopName: string, o: MessageOrder, receiptUr
   return toGsm(
     `${shopName}: thanks ${firstName(o.customerName)}, we got your order #${o.number} (${smsMoney(o.totalMinor)}${o.paid ? ", paid" : ""}). ` +
       `We'll text you when it's ready. Receipt: ${receiptUrl}`,
+  );
+}
+
+/** The customer paid online from their receipt for an order meant to be paid on pickup/delivery. */
+export function merchantPaidOnlineSms(o: Pick<MessageOrder, "number" | "totalMinor" | "booking">) {
+  return toGsm(`${o.booking ? "Booking" : "Order"} #${o.number} is now paid online (${smsMoney(o.totalMinor)}). Don't collect money for it.`);
+}
+
+/** The shop refunded part of an order, or the rest of a finished one. */
+export function customerRefundSms(shopName: string, o: Pick<MessageOrder, "number">, amountMinor: number, note: string) {
+  return toGsm(`${shopName}: we've refunded ${smsMoney(amountMinor)} for order #${o.number}. ${clip(note.replace(/[.!\s]+$/, ""), 80)}. It can take a few working days to reach you.`);
+}
+
+/** The afternoon before a confirmed booking. */
+export function customerReminderSms(shopName: string, o: Pick<MessageOrder, "items" | "booking">, shopPhone: string | null) {
+  return toGsm(
+    `${shopName}: reminder of ${clip(o.items[0]?.name ?? "your booking", 50)} tomorrow, ${o.booking?.when}. Where: ${clip(o.booking?.where ?? "", 90)}.` +
+      (shopPhone ? ` Can't make it? Call ${shopPhone}` : ""),
   );
 }
 

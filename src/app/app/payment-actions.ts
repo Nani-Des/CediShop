@@ -5,6 +5,7 @@ import { updateTag } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { tenantTag } from "@/db/queries/storefront";
+import { overLimit, TOO_MANY } from "@/db/rate-limit";
 import { tenants } from "@/db/schema";
 import { requireOwner } from "@/lib/auth/dal";
 import { commissionPercent, DEFAULT_PAYMENT_OPTIONS, type PayoutAccount } from "@/lib/payments";
@@ -31,6 +32,9 @@ export async function savePayout(_prev: PayoutState, formData: FormData): Promis
   const parsed = payoutSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
   const { type, bankCode, accountNumber } = parsed.data;
+
+  // Paystack answers with the account holder's name: not a tool for looking people up.
+  if (await overLimit("payoutShop", shop.id)) return { error: TOO_MANY, values };
 
   let account: PayoutAccount;
   let code: string;

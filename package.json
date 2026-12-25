@@ -13,9 +13,11 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:studio": "drizzle-kit studio",
     "admin": "tsx scripts/admin.ts",
-    "test": "node scripts/test.mjs"
+    "test": "node scripts/test.mjs",
+    "test:isolation": "tsx scripts/isolation-test.ts"
   },
   "dependencies": {
+    "@sentry/nextjs": "^11.28.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "drizzle-orm": "^0.45.4",

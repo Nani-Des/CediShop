@@ -13,6 +13,10 @@ import { formatMoney } from "@/lib/money";
 export const storeButton =
   "inline-flex h-12 items-center justify-center rounded-full bg-store-primary px-8 font-medium text-store-primary-fg transition-opacity hover:opacity-90 bold:rounded-none bold:uppercase bold:tracking-wider bold:font-bold minimal:rounded-store minimal:h-11";
 
+/** Outlined twin of storeButton, for the second choice. */
+export const storeButtonSecondary =
+  "inline-flex h-12 items-center justify-center rounded-full border-2 border-store-primary px-8 font-medium text-store-primary transition-colors hover:bg-store-primary/10 bold:rounded-none bold:uppercase bold:tracking-wider bold:font-bold minimal:rounded-store minimal:h-11";
+
 /** Section headings: uppercase and heavy in Bold, centred and light in Minimal. */
 export const sectionHeading =
   "mb-6 text-2xl font-semibold tracking-tight bold:text-3xl bold:font-black bold:uppercase minimal:text-center minimal:text-xl minimal:font-normal minimal:tracking-wide";

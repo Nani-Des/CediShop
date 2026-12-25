@@ -7,6 +7,8 @@
  *     • the shop's subaccount gets the rest, minus Paystack's own fee (the shop bears it)
  */
 
+import { BRAND_DOMAIN } from "@/lib/platform";
+
 export type Plan = "free" | "pro";
 
 /** CediShop's commission per plan, in basis points (500 = 5%). */
@@ -91,5 +93,59 @@ export function orderIdFromReference(reference: string): string | null {
 
 /** Paystack requires an email. Customers may not give one, so use a stand-in tied to their phone. */
 export function paymentEmail(email: string | null | undefined, phone: string) {
-  return email || `${phone.replace(/\D/g, "")}@customers.cedishop.com`;
+  return email || `${phone.replace(/\D/g, "")}@customers.${BRAND_DOMAIN}`;
+}
+
+// ─── Refunds ────────────────────────────────────────────────────────────────
+
+/** What's wrong with refunding `amountMinor` of this order now, or null. */
+export function checkRefundAmount(
+  order: { paymentStatus: string; status: string; totalMinor: number; refundedMinor: number },
+  amountMinor: number,
+): string | null {
+  if (order.paymentStatus !== "paid") return "Only orders paid online can be refunded here.";
+  if (order.status === "cancelled") return "This order is cancelled.";
+  const left = order.totalMinor - order.refundedMinor;
+  if (left <= 0) return "This order has been refunded in full.";
+  if (!Number.isInteger(amountMinor) || amountMinor <= 0) return "Enter an amount to refund.";
+  if (amountMinor > left) return `You can refund up to ${(left / 100).toFixed(2)}.`;
+  const open = ["pending", "processing", "ready"].includes(order.status);
+  if (open && amountMinor === left) return "To refund all of it, cancel the order: that also puts the items back in stock.";
+  return null;
+}
+
+export type RefundEvent = { status: "processed" | "failed"; transactionRef: string | null; refundId: string | null; reason: string | null };
+
+const text = (v: unknown) => (typeof v === "string" && v ? v : typeof v === "number" ? String(v) : null);
+
+/**
+ * Reads a Paystack refund webhook. Accepts the field names Paystack is known to
+ * use, so a renamed field shows up as null (and gets reported) rather than as a
+ * wrong match. Returns null for events that change nothing (pending, processing).
+ */
+export function readRefundEvent(event: string, data: unknown): RefundEvent | null {
+  const status = event === "refund.processed" ? "processed" : event === "refund.failed" ? "failed" : null;
+  if (!status || !data || typeof data !== "object") return null;
+  const d = data as Record<string, unknown>;
+  const transaction = d.transaction && typeof d.transaction === "object" ? (d.transaction as Record<string, unknown>) : null;
+  return {
+    status,
+    transactionRef: text(d.transaction_reference) ?? text(transaction?.reference) ?? text(d.reference),
+    refundId: text(d.id) ?? text(d.refund_reference),
+    reason: text(d.reason) ?? text(d.message) ?? text(d.status_message),
+  };
+}
+
+/** "Pay online instead": a pay-on-pickup/delivery order that's still open, at a shop taking online payments. */
+export function canPayOnlineInstead(
+  order: { paymentStatus: string; status: string; totalMinor: number },
+  shop: { payments: { online: boolean } | null; subaccount?: string | null; hasPayout?: boolean },
+) {
+  return (
+    order.paymentStatus === "on_fulfillment" &&
+    ["pending", "processing", "ready"].includes(order.status) &&
+    order.totalMinor > 0 &&
+    Boolean(shop.payments?.online) &&
+    Boolean(shop.subaccount ?? shop.hasPayout)
+  );
 }

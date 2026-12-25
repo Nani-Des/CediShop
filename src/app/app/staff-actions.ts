@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { notifyStaffInvite } from "@/db/notify";
+import { overLimit, TOO_MANY } from "@/db/rate-limit";
 import { acceptInvite, cancelInvite, createInvite, removeStaff } from "@/db/staff";
 import { requireOwner, requireUser, setActiveShop } from "@/lib/auth/dal";
 import { rememberNextPath, takeNextPath } from "@/lib/auth/next-path";
@@ -23,6 +24,7 @@ export async function inviteStaff(_prev: InviteState, formData: FormData): Promi
   if (!parsed.success) return { fieldErrors: { email: ["Enter a valid email"] }, values };
 
   const { email } = parsed.data;
+  if (await overLimit("inviteShop", shop.id)) return { error: TOO_MANY, values };
   const result = await createInvite(shop.id, shop.plan, user.id, email);
   if ("error" in result) return { error: result.error, values };
 

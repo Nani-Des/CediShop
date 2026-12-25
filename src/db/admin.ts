@@ -26,8 +26,8 @@ export async function getPlatformStats() {
     db
       .select({
         orders: sql<number>`(count(*) filter (where ${isSale}))::int`,
-        valueMinor: sql<number>`coalesce(sum(${orders.totalMinor}) filter (where ${isSale}), 0)::float8`,
-        onlineMinor: sql<number>`coalesce(sum(${orders.totalMinor}) filter (where ${isSale} and ${orders.paymentStatus} = 'paid'), 0)::float8`,
+        valueMinor: sql<number>`coalesce(sum(${orders.totalMinor} - ${orders.refundedMinor}) filter (where ${isSale}), 0)::float8`,
+        onlineMinor: sql<number>`coalesce(sum(${orders.totalMinor} - ${orders.refundedMinor}) filter (where ${isSale} and ${orders.paymentStatus} = 'paid'), 0)::float8`,
         commissionMinor: sql<number>`coalesce(sum(${orders.platformFeeMinor}) filter (where ${isSale} and ${orders.paymentStatus} = 'paid'), 0)::float8`,
       })
       .from(orders)
@@ -87,7 +87,7 @@ export async function getShopForAdmin(id: string) {
     db
       .select({
         n: count(),
-        valueMinor: sql<number>`coalesce(sum(${orders.totalMinor}), 0)::float8`,
+        valueMinor: sql<number>`coalesce(sum(${orders.totalMinor} - ${orders.refundedMinor}), 0)::float8`,
         commissionMinor: sql<number>`coalesce(sum(${orders.platformFeeMinor}) filter (where ${orders.paymentStatus} = 'paid'), 0)::float8`,
       })
       .from(orders)

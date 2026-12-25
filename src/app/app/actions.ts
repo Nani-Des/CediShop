@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { tenantTag } from "@/db/queries/storefront";
+import { anyOverLimit, clientIp, overLimit, TOO_MANY } from "@/db/rate-limit";
 import { memberships, tenants, tenantThemes } from "@/db/schema";
 import { getMerchantShops, requireOwner, requireUser, setActiveShop } from "@/lib/auth/dal";
 import { takeNextPath } from "@/lib/auth/next-path";
@@ -37,6 +38,7 @@ export async function signup(_prev: FormState, formData: FormData): Promise<Form
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
   const { name, email, phone, password } = parsed.data;
+  if (await overLimit("signupIp", await clientIp())) return { error: TOO_MANY, values };
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -64,11 +66,17 @@ export async function signup(_prev: FormState, formData: FormData): Promise<Form
   redirect(`/check-email?email=${encodeURIComponent(email)}`);
 }
 
+async function tooManyLogins(email: string) {
+  const ip = await clientIp();
+  return anyOverLimit(["loginIp", ip], ["loginEmailIp", `${email} ${ip}`], ["loginEmail", email]);
+}
+
 export async function login(_prev: FormState, formData: FormData): Promise<FormState> {
   const values = formValues(formData, ["password"]);
   const parsed = loginSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
+  if (await tooManyLogins(parsed.data.email)) return { error: TOO_MANY, values };
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);
   if (error) {
@@ -116,6 +124,7 @@ export async function requestPasswordReset(_prev: FormState, formData: FormData)
   const parsed = emailSchema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
 
+  if (await overLimit("resetEmail", parsed.data.email)) return { error: TOO_MANY, values };
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
     redirectTo: appUrl("/auth/callback?next=/reset-password"),
@@ -136,6 +145,9 @@ export async function updatePassword(_prev: FormState, formData: FormData): Prom
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) {
     if (error.code === "same_password") return { fieldErrors: { password: ["Choose a different password from your current one."] } };
+    if (error.code === "insufficient_aal") {
+      return { error: "This is an admin account with two-step login. Run `npm run admin -- reset-2fa <email>`, then change the password." };
+    }
     return { error: error.message };
   }
   redirect("/?password=updated");

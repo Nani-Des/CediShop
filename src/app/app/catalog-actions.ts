@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { isUniqueViolation } from "@/db/errors";
 import { tenantTag } from "@/db/queries/storefront";
+import { overLimit, TOO_MANY } from "@/db/rate-limit";
 import { categories, products, tenantThemes } from "@/db/schema";
 import { requireOwner, requireShop } from "@/lib/auth/dal";
 import { cloudinaryConfig, signUpload } from "@/lib/cloudinary";
@@ -46,6 +47,7 @@ export type UploadTicket = { url: string; fields: Record<string, string> } | { e
 export async function getUploadTicket(kind: UploadKind): Promise<UploadTicket> {
   if (kind !== "products" && kind !== "branding") return { error: "Unknown upload type." };
   const { shop } = kind === "branding" ? await requireOwner() : await requireShop();
+  if (await overLimit("uploadShop", shop.id)) return { error: TOO_MANY };
   const ticket = signUpload(shop.id, kind);
   return ticket ?? { error: "Image uploads aren't set up yet. Add your Cloudinary keys to .env.local (see README)." };
 }

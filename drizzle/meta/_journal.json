@@ -71,6 +71,20 @@
       "when": 1797699701694,
       "tag": "0009_discounts_whatsapp",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797710248151,
+      "tag": "0010_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798028235871,
+      "tag": "0011_refunds",
+      "breakpoints": true
     }
   ]
 }

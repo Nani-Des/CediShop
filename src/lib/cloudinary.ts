@@ -46,3 +46,35 @@ export function signParams(params: Record<string, string>, apiSecret: string) {
     .join("&");
   return createHash("sha1").update(toSign + apiSecret).digest("hex");
 }
+
+// ─── Clean-up (Admin API) ───────────────────────────────────────────────────
+
+async function adminApi(method: "GET" | "DELETE", params: URLSearchParams) {
+  const config = cloudinaryConfig();
+  if (!config) throw new Error("Cloudinary isn't configured");
+  const override = process.env.CLOUDINARY_API_BASE;
+  // A local stand-in is allowed for testing; production always talks to Cloudinary.
+  const base = override && process.env.NODE_ENV !== "production" ? override.replace(/\/$/, "") : "https://api.cloudinary.com";
+  const res = await fetch(`${base}/v1_1/${config.cloudName}/resources/image/upload?${params}`, {
+    method,
+    headers: { Authorization: `Basic ${Buffer.from(`${config.apiKey}:${config.apiSecret}`).toString("base64")}` },
+    cache: "no-store",
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) throw new Error(`Cloudinary error (${res.status})`);
+  return res.json();
+}
+
+/** One page of everything shops have uploaded. */
+export async function listUploads(cursor?: string): Promise<{ uploads: { publicId: string; createdAt: Date }[]; next?: string }> {
+  const params = new URLSearchParams({ prefix: "cedishop/", max_results: "500", ...(cursor ? { next_cursor: cursor } : {}) });
+  const data = (await adminApi("GET", params)) as { resources: { public_id: string; created_at: string }[]; next_cursor?: string };
+  return { uploads: data.resources.map((r) => ({ publicId: r.public_id, createdAt: new Date(r.created_at) })), next: data.next_cursor };
+}
+
+export async function deleteUploads(publicIds: string[]) {
+  // Cloudinary takes 100 at a time.
+  for (let i = 0; i < publicIds.length; i += 100) {
+    await adminApi("DELETE", new URLSearchParams(publicIds.slice(i, i + 100).map((id) => ["public_ids[]", id])));
+  }
+}

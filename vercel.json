@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    { "path": "/api/cron/expire-orders", "schedule": "0 3 * * *" },
+    { "path": "/api/cron/retry-alerts", "schedule": "0 9 * * *" },
+    { "path": "/api/cron/check-domains", "schedule": "0 6 * * *" },
+    { "path": "/api/cron/clean-up", "schedule": "30 2 * * *" },
+    { "path": "/api/cron/plans", "schedule": "0 8 * * *" },
+    { "path": "/api/cron/booking-reminders", "schedule": "0 16 * * *" }
+  ]
+}

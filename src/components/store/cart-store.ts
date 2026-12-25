@@ -5,7 +5,7 @@ import { MAX_CART_LINES, MAX_LINE_QUANTITY } from "@/lib/cart-limits";
 
 /**
  * The shopper's cart, kept in localStorage. Each shop is served from its own
- * origin (kofibakes.cedishop.com, amastyles.cedishop.com…), and localStorage
+ * origin (kofibakes.cedishop.online, amastyles.cedishop.online…), and localStorage
  * is per origin, so carts can never mix between shops.
  *
  * Prices here are only for display; the server recomputes everything at checkout.

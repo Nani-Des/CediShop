@@ -35,6 +35,13 @@ export function tenantFolder(tenantId: string, kind: UploadKind) {
   return `cedishop/${tenantId}/${kind}`;
 }
 
+/** "https://res.cloudinary.com/x/image/upload/v1/cedishop/…/a.jpg" → "cedishop/…/a", Cloudinary's name for the photo. */
+export function publicIdOf(url: string) {
+  const i = url.indexOf(UPLOAD_SEGMENT);
+  if (i === -1) return null;
+  return url.slice(i + UPLOAD_SEGMENT.length).replace(/^v\d+\//, "").replace(/\.\w+$/, "");
+}
+
 export type UploadKind = "products" | "branding";
 
 /**

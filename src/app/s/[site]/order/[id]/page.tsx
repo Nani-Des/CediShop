@@ -7,13 +7,14 @@ import { z } from "zod";
 import { ClearCart, PayNow } from "@/components/store/cart-ui";
 import { storeButton } from "@/components/store/product";
 import { getOrder } from "@/db/orders";
-import { notifyNewOrder } from "@/db/notify";
+import { listRefunds } from "@/db/refunds";
+import { notifyNewOrder, notifyPaidOnline } from "@/db/notify";
 import { confirmPayment } from "@/db/payments";
 import { getShop } from "@/db/queries/storefront";
 import { durationLabel, formatWhen, whereText } from "@/lib/booking";
 import { formatDateTime, formatMoney } from "@/lib/money";
 import { methodLabel, payLaterWhen, progressSteps } from "@/lib/order-status";
-import { orderIdFromReference, PAYMENT_WINDOW_MINUTES, paymentExpired } from "@/lib/payments";
+import { canPayOnlineInstead, orderIdFromReference, PAYMENT_WINDOW_MINUTES, paymentExpired } from "@/lib/payments";
 import { PaystackError } from "@/lib/paystack";
 
 // The link is the shopper's receipt: anyone with it can see the order, so never index it.
@@ -43,12 +44,14 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
   // Back from Paystack (?reference=…): ask Paystack how it went. The webhook
   // does the same in the background; whichever comes first marks it paid.
   let paymentNote: "pending" | "failed" | "unreachable" | null = payment === "error" ? "unreachable" : null;
-  if (order.paymentStatus === "awaiting" && typeof reference === "string" && orderIdFromReference(reference) === order.id) {
+  const backFromPaystack = typeof reference === "string" && orderIdFromReference(reference) === order.id;
+  if (backFromPaystack && (order.paymentStatus === "awaiting" || (order.paymentStatus === "on_fulfillment" && order.paymentRef === reference))) {
     try {
       const result = await confirmPayment(reference);
       if (result.status === "paid") {
         order = (await getOrder(shop.id, id)) ?? order;
         if (result.newlyPaid) after(() => notifyNewOrder(result.orderId));
+        if (result.switched) after(() => notifyPaidOnline(result.orderId));
       } else if (result.status === "pending" || result.status === "failed") paymentNote = result.status;
     } catch (err) {
       if (!(err instanceof PaystackError)) throw err;
@@ -149,6 +152,20 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
         </div>
       )}
 
+      {canPayOnlineInstead(order, shop) && (
+        <div className="space-y-3 rounded-store border border-store-muted/20 p-5 text-sm">
+          {paymentNote === "pending" && (
+            <p role="status">
+              ⏳ We&apos;re waiting for your payment to go through. If you approved it on your phone, <Link href={`/order/${order.id}?reference=${encodeURIComponent(reference as string)}`} className="font-medium underline">check again</Link> in a minute.
+            </p>
+          )}
+          {paymentNote === "failed" && <p role="alert">That payment didn&apos;t go through. You haven&apos;t been charged. You can try again, or pay {booking ? "on the day" : delivery ? "on delivery" : "on pickup"} as planned.</p>}
+          {paymentNote === "unreachable" && <p role="alert">We couldn&apos;t reach the payment service. Please try again.</p>}
+          <p className="text-store-muted">Rather pay now? Pay with Mobile Money or card, and there&apos;s nothing to pay {booking ? "on the day" : delivery ? "on delivery" : "at pickup"}.</p>
+          <PayNow orderId={order.id} label={`Pay ${formatMoney(order.totalMinor)} online instead`} variant="secondary" />
+        </div>
+      )}
+
       <section className={`space-y-4 rounded-store bg-store-surface p-6 bold:border-2 bold:border-store-fg ${ended ? "opacity-60" : ""}`}>
         <ul className="space-y-2">
           {order.items.map((i) => (
@@ -169,6 +186,7 @@ async function OrderDetails({ params, searchParams }: Pick<PageProps<"/s/[site]/
           <span>{paid ? "Paid" : "Total"}</span>
           <span className="tabular-nums">{formatMoney(order.totalMinor)}</span>
         </div>
+        <Refunds tenantId={shop.id} orderId={order.id} />
       </section>
 
       {!ended && (
@@ -218,5 +236,24 @@ function Row({ label, value }: { label: string; value: string }) {
       <span className="text-store-muted">{label}</span>
       <span className="tabular-nums">{value}</span>
     </div>
+  );
+}
+
+/** Money the shop sent back, with its note. Refunds that failed aren't shown: the shop sorts those out. */
+async function Refunds({ tenantId, orderId }: { tenantId: string; orderId: string }) {
+  const refunds = (await listRefunds(tenantId, orderId)).filter((r) => r.status !== "failed");
+  if (!refunds.length) return null;
+  return (
+    <ul className="space-y-1 border-t border-store-muted/20 pt-3 text-sm">
+      {refunds.map((r) => (
+        <li key={r.id} className="flex justify-between gap-3">
+          <span>
+            Refunded{r.kind === "duplicate" ? ` (${(r.note ?? "").toLowerCase()})` : r.note ? `: ${r.note}` : ""}
+            <span className="block text-store-muted">{r.status === "processed" ? "Sent back to you" : "On its way: it can take a few working days"}</span>
+          </span>
+          <span className="shrink-0 tabular-nums">−{formatMoney(r.amountMinor)}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

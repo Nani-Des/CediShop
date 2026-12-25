@@ -1,3 +1,4 @@
+import { reportError } from "@/lib/monitoring/report";
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -164,7 +165,7 @@ export async function disconnectDomain(tenantId: string): Promise<{ domain: stri
       .where(and(eq(shopDomains.domain, row.domain), eq(shopDomains.addedToVercel, true)))
       .limit(1);
     // Left behind on Vercel it does no harm: the domain no longer opens any shop.
-    if (!other) await removeProjectDomain(row.domain).catch((err) => console.error(`Couldn't remove ${row.domain} from Vercel`, err));
+    if (!other) await removeProjectDomain(row.domain).catch((err) => reportError("domains/remove", err));
   }
   return { domain: row.domain };
 }

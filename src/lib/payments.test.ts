@@ -72,7 +72,7 @@ describe("paymentExpired", () => {
 describe("paymentEmail", () => {
   it("uses the customer's email, or a stand-in from their phone", () => {
     assert.equal(paymentEmail("esi@example.com", "0241234567"), "esi@example.com");
-    assert.equal(paymentEmail(null, "0241234567"), "0241234567@customers.cedishop.com");
+    assert.equal(paymentEmail(null, "0241234567"), "0241234567@customers.cedishop.online");
   });
 });
 

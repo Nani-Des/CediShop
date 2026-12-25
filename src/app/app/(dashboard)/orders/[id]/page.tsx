@@ -4,8 +4,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { z } from "zod";
 import { OrderActions } from "@/components/dashboard/order-actions";
+import { CheckPayment, RefundPanel } from "@/components/dashboard/refund-panel";
 import { OrderStatusBadge, PaymentBadge } from "@/components/dashboard/order-status";
 import { getOrder, getOrderHistory } from "@/db/orders";
+import { listRefunds } from "@/db/refunds";
 import { requireShop } from "@/lib/auth/dal";
 import { durationLabel, formatWhen, SERVICE_LOCATIONS } from "@/lib/booking";
 import { formatDateTime, formatMoney } from "@/lib/money";
@@ -33,7 +35,7 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
   const { shop } = await requireShop();
   if (!z.uuid().safeParse(id).success) notFound();
   // Scoped by shop.id: another shop's order id simply isn't found.
-  const [order, history] = await Promise.all([getOrder(shop.id, id), getOrderHistory(shop.id, id)]);
+  const [order, history, refunds] = await Promise.all([getOrder(shop.id, id), getOrderHistory(shop.id, id), listRefunds(shop.id, id)]);
   if (!order) notFound();
   const allowed = allowedTransitions(order.status, order.paymentStatus, order.deliveryMethod);
 
@@ -56,8 +58,18 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
         orderId={order.id}
         allowed={allowed}
         method={order.deliveryMethod}
-        refundLabel={order.paymentStatus === "paid" ? formatMoney(order.totalMinor) : null}
+        refundLabel={order.paymentStatus === "paid" && order.totalMinor > order.refundedMinor ? formatMoney(order.totalMinor - order.refundedMinor) : null}
       />
+
+      {order.paymentStatus === "paid" && (
+        <RefundPanel
+          orderId={order.id}
+          refunds={refunds}
+          remainingMinor={order.totalMinor - order.refundedMinor}
+          canRefund={shop.role === "owner" && order.status !== "cancelled" && order.totalMinor - order.refundedMinor > (["pending", "processing", "ready"].includes(order.status) ? 1 : 0)}
+          openOrder={["pending", "processing", "ready"].includes(order.status)}
+        />
+      )}
 
       {booking && (
         <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -112,27 +124,36 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
                   <dt>CediShop fee</dt>
                   <dd className="tabular-nums">−{formatMoney(order.platformFeeMinor)}</dd>
                 </div>
+                {order.refundedMinor > 0 && (
+                  <div className="flex justify-between">
+                    <dt>Refunded to the customer</dt>
+                    <dd className="tabular-nums">−{formatMoney(order.refundedMinor)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <dt>You receive (about, after Paystack&apos;s fee)</dt>
-                  <dd className="tabular-nums">{formatMoney(estimatedPayout(order.totalMinor, order.platformFeeMinor))}</dd>
+                  <dd className="tabular-nums">{formatMoney(Math.max(estimatedPayout(order.totalMinor, order.platformFeeMinor) - order.refundedMinor, 0))}</dd>
                 </div>
               </dl>
               {order.paymentRef && <p className="break-all pt-1 text-xs text-emerald-700">Paystack reference: {order.paymentRef}</p>}
             </div>
           ) : order.paymentStatus === "awaiting" ? (
-            <p className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
+            <div className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
               {order.status === "cancelled" || paymentExpired(order.createdAt)
                 ? `⌛ The customer didn't finish paying, so this ${noun} was cancelled and its ${booking ? "time is free again" : "stock released"}.`
                 : `💳 Waiting for the customer to finish paying online. ${booking ? "Nothing to do yet" : "Don't prepare it yet"} — it moves to New once paid.`}
-            </p>
+              {order.paymentRef && <CheckPayment orderId={order.id} />}
+            </div>
           ) : (
-            <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <div className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
               {order.totalMinor === 0
                 ? "Nothing to pay: the discount covered it all."
                 : order.status === "completed"
                   ? `💵 Customer paid you ${payLaterWhen(order.deliveryMethod)}.`
                   : `💵 Customer pays you ${payLaterWhen(order.deliveryMethod)} (cash or Mobile Money).`}
-            </p>
+              {/* They started paying online from the receipt: ask Paystack if it went through. */}
+              {order.paymentRef && !["completed", "cancelled", "refunded"].includes(order.status) && <CheckPayment orderId={order.id} />}
+            </div>
           )}
         </section>
 
@@ -178,14 +199,23 @@ async function OrderDetails({ params }: Pick<PageProps<"/app/orders/[id]">, "par
   );
 }
 
-const EVENT_TEXT: Record<string, string> = { paid: "Paid online" };
+const EVENT_TEXT: Record<string, string> = {
+  paid: "Paid online",
+  refund: "Refund requested",
+  refund_done: "Refund completed",
+  refund_failed: "Refund failed",
+  paid_twice: "Customer paid twice",
+};
 const TEMPLATE_TEXT: Record<string, string> = {
   merchant_new_order: "New-order alert to you",
   customer_received: "Order confirmation to customer",
   customer_processing: "“Confirmed” to customer",
+  customer_reminder: "Reminder to customer",
   customer_ready: "“Ready” to customer",
   customer_cancelled: "Cancellation to customer",
   customer_refunded: "Cancellation & refund to customer",
+  customer_refund: "Refund to customer",
+  merchant_paid_online: "“Paid online” alert to you",
 };
 
 function History({ history, method }: { history: Awaited<ReturnType<typeof getOrderHistory>>; method: string | null }) {
@@ -202,7 +232,7 @@ function History({ history, method }: { history: Awaited<ReturnType<typeof getOr
       at: n.createdAt,
       text: `${n.channel === "sms" ? "SMS" : "Email"}: ${TEMPLATE_TEXT[n.template] ?? n.template}`,
       detail:
-        n.status === "sent" ? `Sent to ${n.recipient}` : n.status === "skipped" ? `Not sent — ${n.error ?? "skipped"}` : `Failed — ${n.error ?? "unknown error"}`,
+        n.status === "sent" ? `Sent to ${n.recipient}` : n.status === "skipped" ? `Not sent — ${n.error ?? "skipped"}` : `Failed — ${n.error ?? "unknown error"}${n.nextAttemptAt ? ". We'll try again soon." : ""}`,
       tone: n.status === "sent" ? ("sent" as const) : n.status === "failed" ? ("failed" as const) : ("skipped" as const),
     })),
   ].sort((a, b) => a.at.getTime() - b.at.getTime());

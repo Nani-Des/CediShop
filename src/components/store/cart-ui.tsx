@@ -11,7 +11,7 @@ import type { PaymentChoice } from "@/lib/payments";
 import { formatMoney } from "@/lib/money";
 import { cart, useCart, type CartLine } from "./cart-store";
 import { DiscountField, useDiscount } from "./discount-ui";
-import { storeButton } from "./product";
+import { storeButton, storeButtonSecondary } from "./product";
 
 // ─── Product page ───────────────────────────────────────────────────────────
 
@@ -466,13 +466,13 @@ export function ClearCart() {
 }
 
 /** Receipt page: retry Paystack for an online order that isn't paid yet. */
-export function PayNow({ orderId, label }: { orderId: string; label: string }) {
+export function PayNow({ orderId, label, variant = "primary" }: { orderId: string; label: string; variant?: "primary" | "secondary" }) {
   const [state, formAction, pending] = useActionState(payOrder, {});
   return (
     <form action={formAction} className="w-full space-y-3">
       <input type="hidden" name="orderId" value={orderId} />
       {state.error && <Notice tone="error">{state.error}</Notice>}
-      <button type="submit" disabled={pending} className={`${storeButton} w-full disabled:opacity-60`}>
+      <button type="submit" disabled={pending} className={`${variant === "primary" ? storeButton : storeButtonSecondary} w-full disabled:opacity-60`}>
         {pending ? "Taking you to payment…" : label}
       </button>
     </form>

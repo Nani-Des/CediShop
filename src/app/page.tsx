@@ -1,9 +1,9 @@
-import { PROTOCOL, ROOT_DOMAIN, storeUrl } from "@/lib/platform";
+import { BRAND_DOMAIN, PROTOCOL, ROOT_DOMAIN, storeUrl } from "@/lib/platform";
 
 const APP_URL = `${PROTOCOL}://app.${ROOT_DOMAIN}`;
 
 const FEATURES = [
-  { title: "Your own website", body: "yourshop.cedishop.com — or your own .com. Your logo, your colours, only your products." },
+  { title: "Your own website", body: `yourshop.${BRAND_DOMAIN} — or your own .com. Your logo, your colours, only your products.` },
   { title: "Mobile Money checkout", body: "Customers pay with MTN MoMo, Telecel Cash, AirtelTigo Money or card. Money goes straight to you." },
   { title: "Goods & services", body: "Sell pastries and clothes, or take bookings for haircuts, tutoring and photoshoots." },
   { title: "Run it from your phone", body: "Add products, track orders and get SMS alerts for every sale." },

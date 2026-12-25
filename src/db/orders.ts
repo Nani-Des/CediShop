@@ -4,11 +4,12 @@ import { checkDiscount } from "@/db/discounts";
 import { currentPlanSql } from "@/db/plan-sql";
 import { bookings, customers, notifications, orderEvents, orderItems, orders, products, tenants, users } from "@/db/schema";
 import { releaseExpiredOrders } from "@/db/payments";
+import { RefundError, requestRefund } from "@/db/refunds";
 import { availableMethods, deliveryFeeFor } from "@/lib/fulfillment";
 import { formatMoney } from "@/lib/money";
 import { availablePayments, PAY_ON_FULFILLMENT, PAYSTACK, platformFee, type PaymentChoice } from "@/lib/payments";
 import { canTransition, cancelledStatus, type OrderStatus } from "@/lib/order-status";
-import { createRefund, PaystackError, paystackConfigured } from "@/lib/paystack";
+import { paystackConfigured } from "@/lib/paystack";
 import type { CheckoutInput } from "@/lib/validation";
 
 /** A problem the shopper can fix (sold out, price changed…). The message is shown to them. */
@@ -269,7 +270,14 @@ export async function changeOrderStatus(
 ): Promise<{ status: OrderStatus; refunded: boolean; method: string | null }> {
   return db.transaction(async (tx) => {
     const [order] = await tx
-      .select({ status: orders.status, paymentStatus: orders.paymentStatus, paymentRef: orders.paymentRef, method: orders.deliveryMethod })
+      .select({
+        status: orders.status,
+        paymentStatus: orders.paymentStatus,
+        paymentRef: orders.paymentRef,
+        method: orders.deliveryMethod,
+        totalMinor: orders.totalMinor,
+        refundedMinor: orders.refundedMinor,
+      })
       .from(orders)
       .where(and(eq(orders.id, orderId), eq(orders.tenantId, tenantId)))
       .for("update");
@@ -287,14 +295,17 @@ export async function changeOrderStatus(
     if (to === "cancelled") {
       status = cancelledStatus(order.paymentStatus);
       if (status === "refunded") {
-        if (!order.paymentRef) throw new OrderActionError("This payment can't be refunded automatically. Please contact support.");
-        try {
-          await createRefund(order.paymentRef, opts.reason);
-        } catch (err) {
-          if (err instanceof PaystackError) throw new OrderActionError(`Paystack couldn't refund this order (${err.message}). It wasn't cancelled.`);
-          throw err;
+        // What hasn't been refunded already.
+        const left = order.totalMinor - order.refundedMinor;
+        if (left > 0) {
+          try {
+            await requestRefund(tx, { id: orderId, tenantId, paymentRef: order.paymentRef }, left, opts.reason ?? null, opts.actorId);
+          } catch (err) {
+            if (err instanceof RefundError) throw new OrderActionError(`${err.message} The order wasn't cancelled.`);
+            throw err;
+          }
+          refunded = true;
         }
-        refunded = true;
       }
       // Back on the shelf.
       await tx.execute(sql`
@@ -334,6 +345,7 @@ export async function getOrderHistory(tenantId: string, orderId: string) {
         recipient: notifications.recipient,
         status: notifications.status,
         error: notifications.error,
+        nextAttemptAt: notifications.nextAttemptAt,
         createdAt: notifications.createdAt,
       })
       .from(notifications)

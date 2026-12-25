@@ -11,6 +11,7 @@ import { placeBooking } from "@/db/bookings";
 import { checkDiscount } from "@/db/discounts";
 import { CheckoutError, getCartProducts, placeOrder } from "@/db/orders";
 import { startPayment } from "@/db/payments";
+import { anyOverLimit, clientIp, overLimit, TOO_MANY } from "@/db/rate-limit";
 import { getShop, tenantTag } from "@/db/queries/storefront";
 import type { DiscountRule } from "@/lib/discounts";
 import { PaystackError } from "@/lib/paystack";
@@ -46,8 +47,18 @@ export async function applyDiscount(code: string, subtotalMinor: number): Promis
   const shop = await currentShop();
   const input = z.tuple([z.string().max(40), z.number().int().nonnegative()]).safeParse([code, subtotalMinor]);
   if (!shop || !input.success) return { error: "This code doesn't work. Check the spelling." };
+  // Stops someone trying every possible code.
+  if (await overLimit("discountIp", `${shop.id}:${await clientIp()}`)) return { error: TOO_MANY };
   const result = await checkDiscount(db, shop.id, ...input.data);
   return "error" in result ? result : { rule: result.rule };
+}
+
+/**
+ * Orders hold stock, bookings hold a time, and both send a text. The phone
+ * limit counts across all shops, so nobody can flood someone else's phone.
+ */
+async function tooManyOrders(shopId: string, phone: string) {
+  return anyOverLimit(["orderIp", `${shopId}:${await clientIp()}`], ["orderPhone", phone]);
 }
 
 export type CheckoutState = FormState & { cartChanged?: boolean };
@@ -68,6 +79,8 @@ export async function checkout(_prev: CheckoutState, formData: FormData): Promis
     if (hidden) return { error: "Something went wrong with your order details. Please refresh and try again.", values };
     return { fieldErrors, values };
   }
+
+  if (await tooManyOrders(shop.id, parsed.data.phone)) return { error: TOO_MANY, values };
 
   let order: Awaited<ReturnType<typeof placeOrder>>;
   try {
@@ -117,6 +130,8 @@ export async function book(_prev: FormState, formData: FormData): Promise<FormSt
     return { fieldErrors, values };
   }
 
+  if (await tooManyOrders(shop.id, parsed.data.phone)) return { error: TOO_MANY, values };
+
   let order: Awaited<ReturnType<typeof placeBooking>>;
   try {
     order = await placeBooking(shop.id, parsed.data);
@@ -134,6 +149,7 @@ export async function payOrder(_prev: { error?: string }, formData: FormData): P
   const shop = await currentShop();
   const orderId = z.uuid().safeParse(formData.get("orderId"));
   if (!shop || !orderId.success) return { error: "This order can't be paid here." };
+  if (await overLimit("payOrder", orderId.data)) return { error: TOO_MANY };
   let payUrl: string;
   try {
     payUrl = await startPayment(shop.id, orderId.data);

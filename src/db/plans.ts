@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { pauseDomain } from "@/db/domains";
 import { notifyPlan } from "@/db/notify";
 import { planPayments, tenants } from "@/db/schema";
+import { reportError } from "@/lib/monitoring/report";
 import { initializePlatformCharge, PaystackError, verifyTransaction } from "@/lib/paystack";
 import { appUrl } from "@/lib/platform";
 import { paidPeriod, planReference, planStage, PRO_PRICES, type PlanPeriod } from "@/lib/plans";
@@ -42,7 +43,7 @@ export async function confirmPlanPayment(reference: string): Promise<PlanPayment
   }
   // All of it must have come to CediShop: no shop subaccount involved.
   if (tx.amount !== row.amountMinor || tx.currency !== "GHS" || tx.subaccount?.subaccount_code) {
-    console.error(`[plans] ${reference}: Paystack transaction doesn't match the plan payment`, { amount: tx.amount, expected: row.amountMinor });
+    await reportError("plans/mismatch", new Error(`Paystack transaction ${reference} doesn't match the plan payment: got ${tx.amount} ${tx.currency}, expected ${row.amountMinor}`));
     return { status: "failed" };
   }
 
@@ -107,7 +108,7 @@ export async function runPlanReminders(): Promise<{ notified: number; downgraded
       await notifyPlan(row.id, stage, row.endsAt);
       notified++;
     } catch (err) {
-      console.error(`[plans] reminder for ${row.id}`, err);
+      await reportError("plans/reminder", err);
     }
   }
   return { notified, downgraded };

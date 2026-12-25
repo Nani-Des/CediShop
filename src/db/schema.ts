@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -17,6 +18,7 @@ import { DEFAULT_PAYMENT_OPTIONS, type PaymentOptions, type PayoutAccount } from
 import { DEFAULT_BOOKING, type BookingSettings, type ServiceLocation } from "@/lib/booking";
 import type { DnsRecord } from "@/lib/domains";
 import type { DiscountKind } from "@/lib/discounts";
+import type { MessageContent } from "@/lib/messages";
 import type { ThemeColors, ThemeSection } from "@/lib/theme";
 
 /*
@@ -62,7 +64,7 @@ export const paymentStatus = pgEnum("payment_status", ["on_fulfillment", "awaiti
 
 export const tenants = pgTable("tenants", {
   id: uuid("id").primaryKey().defaultRandom(),
-  /** Subdomain: `{slug}.cedishop.com`. Lowercase letters, digits, hyphens. */
+  /** Subdomain: `{slug}.cedishop.online`. Lowercase letters, digits, hyphens. */
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
   tagline: text("tagline"),
@@ -157,7 +159,7 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   name: text("name"),
   phone: text("phone"),
-  /** May open admin.cedishop.com. Only `npm run admin` changes this. */
+  /** May open admin.cedishop.online. Only `npm run admin` changes this. */
   isAdmin: boolean("is_admin").notNull().default(false),
   ...timestamps,
 }).enableRLS();
@@ -291,6 +293,10 @@ export const orders = pgTable(
     /** CediShop's commission on an online order, in pesewas. */
     platformFeeMinor: integer("platform_fee_minor").notNull().default(0),
     paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** Refunded so far, not counting refunds that failed. */
+    refundedMinor: integer("refunded_minor").notNull().default(0),
+    /** When a payment the customer never came back from was last checked with Paystack. */
+    paymentCheckedAt: timestamp("payment_checked_at", { withTimezone: true }),
     deliveryMethod: text("delivery_method"),
     deliveryAddress: text("delivery_address"),
     notes: text("notes"),
@@ -337,9 +343,45 @@ export const bookings = pgTable(
     startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
     location: text("location").$type<ServiceLocation>().notNull(),
+    /** When the "it's tomorrow" text went out, so it goes out once. */
+    remindedAt: timestamp("reminded_at", { withTimezone: true }),
     createdAt: timestamps.createdAt,
   },
   (t) => [index().on(t.tenantId, t.startsAt)],
+).enableRLS();
+
+/**
+ * Money sent back through Paystack. `merchant`: the shop refunded (part of) an
+ * order. `duplicate`: the customer paid twice and the extra payment went back.
+ * Paystack finishes refunds later and tells us by webhook (db/refunds.ts).
+ */
+export const refunds = pgTable(
+  "refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id, { onDelete: "cascade" }),
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "cascade" }),
+    /** The Paystack payment being refunded. */
+    transactionRef: text("transaction_ref").notNull(),
+    paystackRefundId: text("paystack_refund_id"),
+    amountMinor: integer("amount_minor").notNull(),
+    kind: text("kind").$type<"merchant" | "duplicate">().notNull().default("merchant"),
+    /** pending | processed | failed */
+    status: text("status").$type<"pending" | "processed" | "failed">().notNull().default("pending"),
+    /** For the customer: sent with the refund and shown on the receipt. */
+    note: text("note"),
+    failureReason: text("failure_reason"),
+    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index().on(t.orderId),
+    index().on(t.transactionRef),
+    // A second payment is refunded once, however many times Paystack tells us about it.
+    uniqueIndex("refunds_duplicate_once").on(t.transactionRef).where(sql`kind = 'duplicate'`),
+  ],
 ).enableRLS();
 
 /** What happened to an order, and who did it — shown as the order's history. */
@@ -382,9 +424,13 @@ export const notifications = pgTable(
     status: text("status").notNull(),
     providerRef: text("provider_ref"),
     error: text("error"),
+    /** Only while another try is planned: the message itself, and when. Cleared afterwards. */
+    content: jsonb("content").$type<MessageContent>(),
+    attempts: integer("attempts").notNull().default(1),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
     createdAt: timestamps.createdAt,
   },
-  (t) => [index().on(t.orderId), index().on(t.tenantId, t.createdAt)],
+  (t) => [index().on(t.orderId), index().on(t.tenantId, t.createdAt), index().on(t.nextAttemptAt)],
 ).enableRLS();
 
 /** A merchant paying CediShop for Pro. `paidAt` is set once Paystack confirms it. */
@@ -441,6 +487,13 @@ export const adminEvents = pgTable(
   },
   (t) => [index().on(t.tenantId)],
 ).enableRLS();
+
+/** Tries counted by src/db/rate-limit.ts. Keys are hashed; rows are deleted once they have run out. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetsAt: timestamp("resets_at", { withTimezone: true }).notNull(),
+}).enableRLS();
 
 export type Tenant = typeof tenants.$inferSelect;
 export type TenantTheme = typeof tenantThemes.$inferSelect;

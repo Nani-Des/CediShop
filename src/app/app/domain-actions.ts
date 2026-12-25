@@ -1,5 +1,6 @@
 "use server";
 
+import { reportError } from "@/lib/monitoring/report";
 import { refresh, updateTag } from "next/cache";
 import { checkDomain, connectDomain, disconnectDomain, type DomainCheck } from "@/db/domains";
 import { siteTag, tenantTag } from "@/db/queries/storefront";
@@ -26,7 +27,7 @@ export async function connectShopDomain(_prev: FormState, formData: FormData): P
     const { error } = await connectDomain(shop.id, String(formData.get("domain") ?? ""));
     if (error) return { fieldErrors: { domain: [error] } };
   } catch (err) {
-    console.error("Connecting a domain failed", err);
+    await reportError("domains/connect", err);
     return { error: UNREACHABLE };
   }
   refresh();
@@ -42,7 +43,7 @@ export async function checkShopDomain(): Promise<FormState> {
   try {
     result = await checkDomain(shop.id);
   } catch (err) {
-    console.error("Checking a domain failed", err);
+    await reportError("domains/check", err);
     return { error: UNREACHABLE };
   }
   if (result?.changed) dropCachedPages(shop.id, result.domain);

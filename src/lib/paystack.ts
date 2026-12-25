@@ -162,11 +162,19 @@ export function verifyTransaction(reference: string) {
   return call<VerifiedTransaction>(`/transaction/verify/${encodeURIComponent(reference)}`);
 }
 
-/** Full refund of a successful transaction. Paystack processes it asynchronously. */
-export function createRefund(reference: string, note?: string | null) {
-  return call<{ status?: string; amount?: number }>("/refund", {
+/**
+ * Refunds a successful payment: all of it, or `amountMinor`. Paystack finishes
+ * it later and says how it went by webhook (refund.processed / refund.failed).
+ */
+export function createRefund(reference: string, opts: { amountMinor?: number; note?: string | null } = {}) {
+  const note = opts.note?.slice(0, 200);
+  return call<{ id?: string | number | null; status?: string; amount?: number | string }>("/refund", {
     method: "POST",
-    body: { transaction: reference, ...(note ? { merchant_note: note.slice(0, 200) } : {}) },
+    body: {
+      transaction: reference,
+      ...(opts.amountMinor ? { amount: opts.amountMinor } : {}),
+      ...(note ? { merchant_note: note, customer_note: note } : {}),
+    },
   });
 }
 

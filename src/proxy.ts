@@ -14,11 +14,11 @@ const GUEST_ONLY_PATHS = new Set(["/login", "/signup", "/forgot-password"]);
  * Multi-tenant router. Runs before every page request and rewrites the URL
  * (invisibly to the visitor) to the part of the app that serves this host:
  *
- *   kofibakes.cedishop.com/p/meat-pie  →  /s/kofibakes/p/meat-pie
+ *   kofibakes.cedishop.online/p/meat-pie  →  /s/kofibakes/p/meat-pie
  *   kofibakes.com/p/meat-pie           →  /s/kofibakes.com/p/meat-pie
- *   app.cedishop.com/products          →  /app/products
- *   admin.cedishop.com/shops           →  /admin/shops
- *   cedishop.com/pricing               →  /pricing
+ *   app.cedishop.online/products          →  /app/products
+ *   admin.cedishop.online/shops           →  /admin/shops
+ *   cedishop.online/pricing               →  /pricing
  */
 export async function proxy(request: NextRequest) {
   const url = request.nextUrl;

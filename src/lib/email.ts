@@ -1,3 +1,5 @@
+import { SendError } from "./send-error";
+
 /**
  * Email through Resend (https://resend.com/docs/api-reference), server only.
  * Without RESEND_API_KEY, emails are skipped (and logged as such).
@@ -35,6 +37,6 @@ export async function sendEmail(input: { to: string; subject: string; html: stri
     signal: AbortSignal.timeout(15_000),
   });
   const json = (await res.json().catch(() => null)) as { id?: string; message?: string } | null;
-  if (!res.ok || !json?.id) throw new Error(json?.message ?? `Resend error (${res.status})`);
+  if (!res.ok || !json?.id) throw new SendError(json?.message ?? `Resend error (${res.status})`, res.status);
   return json.id;
 }

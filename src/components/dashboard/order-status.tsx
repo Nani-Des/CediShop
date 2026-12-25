@@ -18,7 +18,7 @@ export function OrderStatusBadge({ status, method }: { status: OrderStatus; meth
 
 /** How the order is (or will be) paid. */
 export function PaymentBadge({ paymentStatus, status }: { paymentStatus: PaymentStatus; status: OrderStatus }) {
-  if (status === "refunded") return <span className={`${badge} bg-slate-100 text-slate-600`}>Refunded</span>;
+  // A refunded order was still paid online; its status badge says "Refunded".
   if (paymentStatus === "paid") return <span className={`${badge} bg-emerald-100 text-emerald-800`}>Paid online</span>;
   if (paymentStatus === "awaiting") {
     return status === "cancelled" ? (

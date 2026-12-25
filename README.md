@@ -2,7 +2,7 @@
 
 Multi-tenant e-commerce for student & small businesses in Ghana. **One codebase,
 one deployment, unlimited shops** — each shop gets its own branded site
-(`kofibakes.cedishop.com` or `kofibakes.com`) and never sees other shops.
+(`kofibakes.cedishop.online` or `kofibakes.com`) and never sees other shops.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the module-by-module build plan.
 
@@ -34,7 +34,7 @@ npm run dev
    optionally, `SUPABASE_SECRET_KEY` (scripts only — never `NEXT_PUBLIC_`).
 3. **Authentication → URL Configuration**: Site URL `http://app.localhost:3000`;
    add Redirect URL `http://app.localhost:3000/**` (and your production
-   `https://app.cedishop.com/**` later). Email links won't work without this.
+   `https://app.cedishop.online/**` later). Email links won't work without this.
 4. **Google sign-in** (optional — the button explains it's off until you do this):
    - Google Cloud Console → APIs & Services → Credentials → *Create OAuth client ID* → Web application.
    - Authorized redirect URI: `https://<project-ref>.supabase.co/auth/v1/callback`.
@@ -50,9 +50,9 @@ npm run dev
 
 ```
 request ─► src/proxy.ts ─► resolveHost(host) ─► rewrite
-   kofibakes.cedishop.com/p/x   →  /s/kofibakes/p/x
+   kofibakes.cedishop.online/p/x   →  /s/kofibakes/p/x
    kofibakes.com/p/x            →  /s/kofibakes.com/p/x   (custom domain)
-   app.cedishop.com/...         →  /app/...
+   app.cedishop.online/...         →  /app/...
 ```
 
 `src/app/s/[site]/layout.tsx` loads the shop and its theme, turns the theme
@@ -72,10 +72,8 @@ src/
                             /cart, /checkout, /book, /order/[id], plus sitemap.xml and robots.txt
     s/store-actions.ts      Server Actions for shoppers: refresh cart, place order, book, pay now
     api/paystack/webhook/   Paystack payment notifications (signed)
-    api/cron/expire-orders/ cancels unpaid online orders, releases their stock
-    api/cron/check-domains/ re-checks shops' own domains: puts them live, or back if they lapse
-    api/cron/plans/         reminds merchants when Pro ends, takes lapsed shops back to Free
-    app/                    merchant dashboard (app.cedishop.com)
+    api/cron/*/             timed jobs, scheduled in vercel.json (see Timed jobs)
+    app/                    merchant dashboard (app.cedishop.online)
       (auth)/               login, signup, forgot/reset password, check-email
       auth/callback/        landing route for Supabase email links
       new-shop/             create-a-shop wizard
@@ -89,7 +87,7 @@ src/
       staff-actions.ts      Server Actions: invite, accept, remove helpers
       invite/[token]/       where an invited helper joins a shop
       order-actions.ts      Server Action: move an order along (accept, ready, complete, cancel)
-    admin/                  super admin (admin.cedishop.com): overview, shops, suspend, plans
+    admin/                  super admin (admin.cedishop.online): overview, shops, suspend, plans
   components/store/         storefront UI (sections.tsx = homepage sections & heroes)
   db/schema.ts              all tables (every business table has tenant_id)
   db/queries/               tenant-scoped data access
@@ -103,6 +101,8 @@ src/
   db/domain-redirects.ts    which domain a CediShop address forwards to (used by the proxy)
   db/discounts.ts           checking and managing discount codes
   db/sales.ts               Sales page figures; `isSale` decides what counts as a sale
+  db/rate-limit.ts          how often something may be tried
+  db/cleanup.ts             deletes photos nothing uses any more
   db/notify.ts              order alerts (SMS + email), each attempt logged
   lib/platform.ts           root domain, reserved subdomains, host parsing
   lib/theme.ts              palettes, fonts, CSS variable mapping
@@ -121,6 +121,8 @@ src/
   lib/plans.ts              prices, limits, when Pro ends (pure rules)
   lib/vercel.ts             Vercel domain API, DNS lookup
   lib/order-status.ts       order workflow: allowed steps, labels
+  lib/monitoring/           error reports to Sentry, without personal details
+  lib/cron.ts               wrapper for timed jobs (secret, error reports)
   lib/messages.ts           SMS/email wording (GSM-7 safe)
   lib/sms.ts, lib/email.ts  Arkesel and Resend clients
 scripts/                    migrate, seed, admin (who may open the admin area), test runner
@@ -227,12 +229,37 @@ drizzle/                    generated SQL migrations
   page (`/order/<id>?reference=…`) and the **webhook** do this; it's idempotent.
   Webhooks must carry a valid `x-paystack-signature` (HMAC-SHA512).
 - Unpaid online orders expire after **30 minutes**: cancelled, stock back on the
-  shelf (at checkout, and via `/api/cron/expire-orders`). A payment that still
-  arrives later brings the order back.
+  shelf (at checkout, and via `/api/cron/expire-orders`). Before cancelling, the
+  cron job **asks Paystack** about each payment nobody came back from, so a paid
+  order isn't cancelled just because the customer closed the tab and the webhook
+  went missing. A payment that still arrives later brings the order back. On an
+  order waiting for payment, **Check payment with Paystack** does the same at once.
+- **Paid twice** (an old tab, a retried MoMo prompt): the order keeps the first
+  payment and the second is **refunded automatically**, once, with a note in the
+  order's history.
 - Without `PAYSTACK_SECRET_KEY`, everything works except online payment.
-- **Testing locally:** Paystack can't reach `localhost` webhooks, but the return
-  page confirms payments on its own. To test webhooks, expose the dev server
-  with a tunnel (e.g. `ngrok http 3000`) and set its URL in Paystack test mode.
+- **Testing locally:** put `PAYSTACK_SECRET_KEY=sk_test_…` in `.env.local` and
+  restart `npm run dev`. Paystack can't reach `localhost` webhooks, but the return
+  page and the cron job confirm payments on their own; refunds then stay
+  *Requested* (their webhook can't arrive). To test webhooks, expose the dev
+  server with a tunnel (e.g. `ngrok http 3000`) and set
+  `https://<tunnel>/api/paystack/webhook` in Paystack test mode.
+
+### Refunds
+
+- On a paid order, the owner can **Refund money**: any amount up to what's left,
+  with a **note to the customer** (sent to Paystack and texted to the customer,
+  and shown on their receipt). Staff can't send money back.
+- Refunding everything from an open order means cancelling it (**Cancel & refund**,
+  which also puts stock back), so the form only takes part of it. A **completed**
+  order can be refunded in full; it becomes *Refunded*.
+- Refunds are recorded in `refunds`; `orders.refunded_minor` is the running total,
+  so two partial refunds can never add up to more than was paid (row lock).
+- Paystack finishes refunds later. The webhook's `refund.processed` /
+  `refund.failed` mark each one *Refunded ✓* or *Failed*. A failed refund gives
+  the amount back to the shop so it can try again, and is reported to Sentry.
+  Unrecognised refund events are reported with their field names only.
+- Sales figures and the admin totals count what the shop kept (paid minus refunded).
 
 ## Order management & alerts
 
@@ -240,8 +267,9 @@ drizzle/                    generated SQL migrations
   or **Cancelled** from any open step. Owners and staff can move orders on the order
   page; the allowed steps live in `lib/order-status.ts` and are re-checked inside a
   row-locked transaction, so stale tabs or double clicks can't skip or repeat a step.
-- Cancelling puts tracked stock back. If the order was paid online it is **refunded
-  through Paystack first** (status *Refunded*); if Paystack refuses, nothing changes.
+- Cancelling puts tracked stock back. If the order was paid online, whatever hasn't
+  been refunded yet is **refunded through Paystack first** (status *Refunded*); if
+  Paystack refuses, nothing changes. See *Refunds* for partial refunds.
 - Online orders waiting for payment can't be acted on.
 - Every step is recorded in `order_events` (who, when, reason) and shown as the
   order's **History**, together with every message sent.
@@ -318,9 +346,41 @@ drizzle/                    generated SQL migrations
 
 - `admin.<root domain>` (locally http://admin.localhost:3000) has its own login. Make someone an admin with
   `npm run admin -- grant you@example.com`; they need a CediShop account with a password. There's also `list` and `revoke`.
+- **Two-step login:** after the password, admins type a code from an authenticator app. They connect the app at their
+  first login. Until then, and at every login before the code, nothing in the admin area opens (`requireAdmin()`).
+  Lost phone: `npm run admin -- reset-2fa you@example.com`.
 - Admins see platform figures, search shops, give or end Pro, and suspend or reopen a shop. Suspending closes the
   storefront at once and tells the merchant why; they can still log in and see their orders.
 - Every change is recorded in `admin_events` with who made it.
+
+## Keeping it safe
+
+- **Shops are kept apart** by a `tenant_id` filter in every query. `npm run test:isolation` proves it against the
+  database in `.env.local`: it makes two throwaway shops, has one try to read and change the other's data, checks that
+  row level security is on for every table, and that Supabase's public API gives nothing away. Run it after adding a
+  table or a query, and add the new query to its list.
+- **Limits** (`src/db/rate-limit.ts`) on orders, bookings, discount codes, payments, logins, sign-ups, password resets,
+  invites, payout accounts and uploads. Many people in Ghana share one internet address, so limits per address are
+  loose; the tight ones are per phone number, email, shop or account. `RATE_LIMITS=off` switches them off, in
+  development only.
+- **Security headers** are in `next.config.ts`. Only the dashboard may show a shop in a frame.
+- **Error reports** go to Sentry when `NEXT_PUBLIC_SENTRY_DSN` is set. Names, phone numbers, emails, addresses, receipt
+  links, cookies and form contents are removed first (`lib/monitoring/scrub.ts`). In the browser, Sentry is only
+  downloaded once something has gone wrong. For an error you catch and carry on from, call `reportError()`.
+
+## Timed jobs
+
+Scheduled in `vercel.json`; Vercel sends `CRON_SECRET`. To run one locally:
+`curl -H "Authorization: Bearer <CRON_SECRET>" http://localhost:3000/api/cron/<job>`.
+
+| Job | When | What |
+|---|---|---|
+| `expire-orders` | Daily, 03:00 (every 10 min on Vercel Pro) | Asks Paystack about unconfirmed payments, then cancels unpaid online orders and releases their stock |
+| `retry-alerts` | Daily, 09:00 (every 10 min on Vercel Pro) | Sends texts and emails again that failed for a passing reason, up to 4 tries |
+| `check-domains` | Daily, 06:00 (hourly on Vercel Pro) | Puts shops' own domains live, or back if they lapse |
+| `clean-up` | Nightly | Deletes photos unused for 7 days, only in folders of shops in this database |
+| `plans` | Daily | Pro reminders; takes lapsed shops back to Free |
+| `booking-reminders` | Daily, 16:00 | Texts customers whose confirmed booking is tomorrow |
 
 ## Database
 
@@ -333,12 +393,11 @@ drizzle/                    generated SQL migrations
 |---|---|
 | `npm run dev` | Dev server |
 | `npm test` | Unit tests (`*.test.ts` under `src/`) |
+| `npm run test:isolation` | Proves shops can't reach each other's data (uses the database) |
 | `npm run typecheck` / `npm run lint` | Static checks |
 | `npm run db:generate` | Create a migration from schema changes |
 | `npm run db:migrate` / `db:seed` / `db:studio` | Apply migrations / demo data / browse DB |
 
-## Deploying (later, Module 12)
+## Deploying
 
-Vercel + Supabase. Add `cedishop.com` **and** `*.cedishop.com` to the Vercel
-project (wildcard domains require Vercel nameservers), set
-`NEXT_PUBLIC_ROOT_DOMAIN=cedishop.com` and `DATABASE_URL`.
+Follow [docs/LAUNCH.md](docs/LAUNCH.md).

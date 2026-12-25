@@ -1,3 +1,5 @@
+import { SendError } from "./send-error";
+
 /**
  * SMS through Arkesel (https://developers.arkesel.com), server only.
  * Without ARKESEL_API_KEY, messages are skipped (and logged as such).
@@ -33,6 +35,6 @@ export async function sendSms(to: string, message: string): Promise<string | nul
     signal: AbortSignal.timeout(15_000),
   });
   const json = (await res.json().catch(() => null)) as { status?: string; message?: string; data?: { id?: string }[] } | null;
-  if (!res.ok || json?.status !== "success") throw new Error(json?.message ?? `Arkesel error (${res.status})`);
+  if (!res.ok || json?.status !== "success") throw new SendError(json?.message ?? `Arkesel error (${res.status})`, res.status);
   return json.data?.[0]?.id ?? null;
 }

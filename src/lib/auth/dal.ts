@@ -36,7 +36,11 @@ export const getCurrentUser = cache(async () => {
     .limit(1);
 
   // The signup trigger creates the profile; fall back to the token if it's missing.
-  return profile ?? { id: userId, email: String(data.claims.email ?? ""), name: null, phone: null, isAdmin: false };
+  return {
+    ...(profile ?? { id: userId, email: String(data.claims.email ?? ""), name: null, phone: null, isAdmin: false }),
+    /** This login included a code from an authenticator app (only asked of admins). */
+    twoStep: data.claims.aal === "aal2",
+  };
 });
 
 export type CurrentUser = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
@@ -108,10 +112,17 @@ export const requireShop = cache(async () => {
   return { user, shop, shops };
 });
 
-/** Every admin page and action starts here. Reads the database each time, so revoking takes effect at once. */
-export const requireAdmin = cache(async () => {
+/** An admin who has only given their password so far. Just for the two-step page. */
+export const requireAdminPassword = cache(async () => {
   const user = await requireUser();
   if (!user.isAdmin) redirect("/login?error=not-admin");
+  return user;
+});
+
+/** Every admin page and action starts here. Reads the database each time, so revoking takes effect at once. */
+export const requireAdmin = cache(async () => {
+  const user = await requireAdminPassword();
+  if (!user.twoStep) redirect("/two-step");
   return user;
 });
 

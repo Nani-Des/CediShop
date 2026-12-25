@@ -1,5 +1,8 @@
-/** e.g. "cedishop.com" in production, "localhost:3000" in development. */
+/** e.g. "cedishop.online" in production, "localhost:3000" in development. */
 export const ROOT_DOMAIN = (process.env.NEXT_PUBLIC_ROOT_DOMAIN ?? "localhost:3000").toLowerCase();
+
+/** The platform's public domain, also in development (for text and email addresses, never for links). */
+export const BRAND_DOMAIN = ROOT_DOMAIN.startsWith("localhost") ? "cedishop.online" : ROOT_DOMAIN.split(":")[0];
 
 export const PROTOCOL = ROOT_DOMAIN.startsWith("localhost") ? "http" : "https";
 
@@ -10,9 +13,9 @@ export const RESERVED_SUBDOMAINS = new Set([
 ]);
 
 export type HostTarget =
-  | { kind: "platform" } // cedishop.com — marketing site
-  | { kind: "app" } // app.cedishop.com — merchant dashboard
-  | { kind: "admin" } // admin.cedishop.com — super admin
+  | { kind: "platform" } // cedishop.online — marketing site
+  | { kind: "app" } // app.cedishop.online — merchant dashboard
+  | { kind: "admin" } // admin.cedishop.online — super admin
   | { kind: "store"; site: string }; // slug or custom domain
 
 /**
@@ -39,7 +42,7 @@ export function resolveHost(rawHost: string | null, rootDomain = ROOT_DOMAIN): H
   return { kind: "store", site: host.split(":")[0] };
 }
 
-/** Absolute URL on the merchant dashboard host, e.g. https://app.cedishop.com/login */
+/** Absolute URL on the merchant dashboard host, e.g. https://app.cedishop.online/login */
 export function appUrl(path = "/") {
   return `${PROTOCOL}://app.${ROOT_DOMAIN}${path}`;
 }

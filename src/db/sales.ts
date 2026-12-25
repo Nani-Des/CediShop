@@ -13,7 +13,8 @@ export async function getSales(tenantId: string, range: SalesRange, details: boo
   const inPeriod = and(mine, isSale, gte(orders.createdAt, from));
   // `bucket` is one of three fixed words, never user input.
   const start = sql<string>`to_char(date_trunc('${sql.raw(bucket)}', ${orders.createdAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
-  const value = sql<number>`coalesce(sum(${orders.totalMinor}), 0)::float8`;
+  // What the shop kept: refunds come off.
+  const value = sql<number>`coalesce(sum(${orders.totalMinor} - ${orders.refundedMinor}), 0)::float8`;
   const n = sql<number>`count(*)::int`;
 
   const [rows, [before], bestSellers, topCustomers] = await Promise.all([
@@ -47,7 +48,7 @@ export async function getSales(tenantId: string, range: SalesRange, details: boo
           .from(orders)
           .where(inPeriod)
           .groupBy(orders.customerPhone)
-          .orderBy(desc(sql`sum(${orders.totalMinor})`))
+          .orderBy(desc(sql`sum(${orders.totalMinor} - ${orders.refundedMinor})`))
           .limit(10)
       : [],
   ]);

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-// Everything served at app.cedishop.com. Store fonts are loaded for the live theme preview.
+// Everything served at app.cedishop.online. Store fonts are loaded for the live theme preview.
 export default function MerchantAppLayout({ children }: LayoutProps<"/app">) {
   return <div className={`${storeFontVariables} flex flex-1 flex-col bg-slate-50 text-slate-900`}>{children}</div>;
 }
